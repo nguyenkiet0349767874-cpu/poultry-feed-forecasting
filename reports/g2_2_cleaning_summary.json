@@ -1,0 +1,140 @@
+{
+  "input_path": "C:\\Doancoso2_hethongdubaoluongthucan\\data\\raw\\poultry_feed_raw.csv",
+  "output_path": "C:\\Doancoso2_hethongdubaoluongthucan\\data\\processed\\poultry_feed_clean.csv",
+  "rows_before": 1125,
+  "rows_after": 1125,
+  "duplicates_removed": 0,
+  "outliers_detected_per_column": {
+    "age_days": 0,
+    "flock_size": 0,
+    "mortality_count": 0,
+    "avg_weight_g": 2,
+    "temperature_c": 3,
+    "humidity_pct": 3,
+    "lighting_hours": 0,
+    "feed_consumption_kg": 3
+  },
+  "total_outliers_detected": 11,
+  "missing_before_per_column": {
+    "date": 0,
+    "batch_id": 0,
+    "barn_id": 0,
+    "breed": 0,
+    "age_days": 0,
+    "flock_size": 0,
+    "mortality_count": 0,
+    "avg_weight_g": 28,
+    "temperature_c": 28,
+    "humidity_pct": 28,
+    "lighting_hours": 28,
+    "feed_consumption_kg": 0
+  },
+  "total_values_imputed_per_column": {
+    "age_days": 0,
+    "flock_size": 0,
+    "mortality_count": 0,
+    "avg_weight_g": 30,
+    "temperature_c": 31,
+    "humidity_pct": 31,
+    "lighting_hours": 28,
+    "feed_consumption_kg": 3
+  },
+  "missing_after_per_column": {
+    "date": 0,
+    "batch_id": 0,
+    "barn_id": 0,
+    "breed": 0,
+    "age_days": 0,
+    "flock_size": 0,
+    "mortality_count": 0,
+    "avg_weight_g": 0,
+    "temperature_c": 0,
+    "humidity_pct": 0,
+    "lighting_hours": 0,
+    "feed_consumption_kg": 0
+  },
+  "statistics_before": {
+    "age_days": {
+      "min": 1.0,
+      "max": 45.0,
+      "mean": 23.0
+    },
+    "flock_size": {
+      "min": 7706.0,
+      "max": 14928.0,
+      "mean": 11282.9876
+    },
+    "mortality_count": {
+      "min": 0.0,
+      "max": 30.0,
+      "mean": 9.5884
+    },
+    "avg_weight_g": {
+      "min": 45.3,
+      "max": 10434.0,
+      "mean": 1369.8448
+    },
+    "temperature_c": {
+      "min": 15.0,
+      "max": 60.8,
+      "mean": 25.4671
+    },
+    "humidity_pct": {
+      "min": 46.4,
+      "max": 127.2,
+      "mean": 67.2035
+    },
+    "lighting_hours": {
+      "min": 17.4,
+      "max": 23.9,
+      "mean": 19.6463
+    },
+    "feed_consumption_kg": {
+      "min": -63.56,
+      "max": 9674.01,
+      "mean": 1272.5121
+    }
+  },
+  "statistics_after": {
+    "age_days": {
+      "min": 1.0,
+      "max": 45.0,
+      "mean": 23.0
+    },
+    "flock_size": {
+      "min": 7706.0,
+      "max": 14928.0,
+      "mean": 11282.9876
+    },
+    "mortality_count": {
+      "min": 0.0,
+      "max": 30.0,
+      "mean": 9.5884
+    },
+    "avg_weight_g": {
+      "min": 45.3,
+      "max": 3556.2,
+      "mean": 1352.5308
+    },
+    "temperature_c": {
+      "min": 15.0,
+      "max": 35.2,
+      "mean": 25.3781
+    },
+    "humidity_pct": {
+      "min": 46.4,
+      "max": 91.2,
+      "mean": 67.0
+    },
+    "lighting_hours": {
+      "min": 17.4,
+      "max": 23.9,
+      "mean": 19.641
+    },
+    "feed_consumption_kg": {
+      "min": 114.52,
+      "max": 2967.36,
+      "mean": 1269.5489
+    }
+  }
+}
