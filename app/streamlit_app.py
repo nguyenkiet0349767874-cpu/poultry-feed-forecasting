@@ -1,6 +1,7 @@
-"""Streamlit Web Demo for the Chicken Farm Feed Consumption Forecasting System (G3.3)."""
+"""Streamlit Web Demo for the Chicken Farm Feed Consumption Forecasting System (G3.3 & G4.3)."""
 
 from datetime import date
+import json
 from pathlib import Path
 import sys
 from typing import Any, Dict, List, Tuple
@@ -78,10 +79,17 @@ THI_ALERT_STYLES: Dict[str, Tuple[str, str, str]] = {
 }
 
 REPORT_FIGURES: List[Tuple[str, str, str]] = [
+    ("G4.2 — Giải thích mô hình bằng SHAP (Bar & Beeswarm)", "07_shap_summary_importance.png", "Top 12 đặc trưng theo Mean |SHAP| và chiều tác động dương/âm lên dự báo."),
+    ("G4.2 — SHAP Dependence (Sinh khối, THI & Độ lệch nhiệt)", "07_shap_dependence_analysis.png", "Tác động phi tuyến của tổng sinh khối và hiện tượng giảm ăn khi stress nhiệt tăng."),
+    ("G4.2 — Phân tích nguyên nhân sai số dự báo", "07_error_analysis_breakdown.png", "Sai số theo quy mô đàn (biên ngoại suy BATCH_021), tuổi gà/THI và 5 nhóm nguyên nhân."),
+    ("G4.1 — Tập Test độc lập: Thực tế vs Dự báo", "06_test_actual_vs_predicted.png", "Scatter Thực tế vs Dự báo (225 mẫu Test, 5 lứa cuối) kèm dải ±5% và hộp chỉ số."),
+    ("G4.1 — Quỹ đạo dự báo 5 lứa Test (BATCH_021–025)", "06_test_batch_trajectories.png", "So sánh đường tiêu thụ thức ăn Thực tế vs Dự báo cho từng lứa trong tập Test."),
+    ("G4.1 — Phân phối phần dư & Sai số theo 4 giai đoạn", "06_test_residuals_and_stages.png", "Histogram phần dư, Residual vs Predicted và RMSE/MAPE theo 4 giai đoạn sinh trưởng."),
     ("G3.2 — Tinh chỉnh Optuna & Chống Overfitting", "05_g3_2_tuning_comparison.png", "Đối chiếu Train/Val/CV RMSE trước và sau Optuna (5-fold GroupKFold)."),
     ("G3.1 — So sánh 5 thuật toán (Mặc định)", "04_g3_1_model_comparison.png", "So sánh hiệu năng Ridge, Random Forest, XGBoost, LightGBM và Gradient Boosting."),
     ("G2.3 — Hiệu năng Baseline & Feature Engineering", "03_baseline_performance.png", "So sánh Trước vs Sau Feature Engineering và đường dự báo Baseline."),
     ("G2.2 — Đối chiếu Trước vs Sau làm sạch dữ liệu", "02_cleaning_before_after.png", "Boxplot đối chiếu loại bỏ ngoại lai cảm biến và lỗi nhập liệu."),
+    ("G2.1 — Biến động nhiệt độ & độ ẩm theo mùa vụ", "01_eda_seasonal_climate.png", "Diễn biến nhiệt độ và độ ẩm chuồng nuôi qua các tháng 2024–2025."),
     ("G2.1 — Xu hướng tiêu thụ thức ăn theo tuổi gà", "01_eda_feed_by_age.png", "So sánh đường cong tiêu thụ thức ăn giữa Ross 308 và Cobb 500."),
     ("G2.1 — Tác động Trọng lượng & Stress nhiệt", "01_eda_scatter_relationships.png", "Phân tích tương tác sinh khối và hiện tượng giảm ăn do stress nhiệt."),
     ("G2.1 — Ma trận tương quan Pearson", "01_eda_correlation_heatmap.png", "Hệ số tương quan giữa các yếu tố sinh học, môi trường và lượng thức ăn."),
@@ -103,6 +111,16 @@ def load_csv_report(path_str: str) -> pd.DataFrame:
     if not path.exists():
         return pd.DataFrame()
     return pd.read_csv(path)
+
+
+@st.cache_data
+def load_json_report(path_str: str) -> Dict[str, Any]:
+    """Load a JSON report file if present."""
+    path = Path(path_str)
+    if not path.exists():
+        return {}
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
 
 
 @st.cache_data
@@ -281,25 +299,42 @@ def _plot_batch_forecast(batch_df: pd.DataFrame, batch_id: str) -> plt.Figure:
 
 
 def render_sidebar(predictor: FeedPredictor) -> None:
-    """Render sidebar with system overview, active model metrics, and quick guide."""
+    """Render sidebar with system overview, official Test & Val metrics, and quick guide."""
+    config = predictor.config
     meta = predictor.metadata
-    metrics = meta.get("metrics", {})
+    val_metrics = meta.get("metrics", {})
+    test_report = load_json_report(str(config.g4_1_evaluation_json_path))
+    test_summary = test_report.get("test_summary", {})
     model_name = meta.get("best_model_name", "Random Forest")
 
     with st.sidebar:
         st.header("🐔 Hệ thống Dự báo Thức ăn")
-        st.caption("Đồ án Cơ sở 2 — Machine Learning Regression / Time-Series Forecasting")
+        st.caption("Đồ án Cơ sở 2 — SV: Nguyễn Tuấn Kiệt (MSSV: 234795)")
         st.divider()
 
         st.subheader("📌 Mô hình đang vận hành")
         st.markdown(f"**Thuật toán:** `{model_name} (Optuna Tuned)`")
         st.markdown(f"**Chiến lược CV:** `{meta.get('cv_strategy', 'GroupKFold(5)')}`")
-        col_a, col_b = st.columns(2)
-        col_a.metric("Val MAPE", f"{metrics.get('val_mape', 0.0):.2f}%")
-        col_b.metric("Val R²", f"{metrics.get('val_r2', 0.0):.4f}")
-        col_c, col_d = st.columns(2)
-        col_c.metric("Val RMSE", f"{metrics.get('val_rmse', 0.0):.2f} kg")
-        col_d.metric("Val MAE", f"{metrics.get('val_mae', 0.0):.2f} kg")
+
+        if test_summary:
+            st.caption(f"Kết quả chính thức tập Test độc lập ({test_summary.get('num_samples', 225)} dòng, 5 lứa):")
+            col_a, col_b = st.columns(2)
+            col_a.metric("Test RMSE", f"{test_summary.get('rmse', 0.0):.2f} kg")
+            col_b.metric("Test MAE", f"{test_summary.get('mae', 0.0):.2f} kg")
+            col_c, col_d = st.columns(2)
+            col_c.metric("Test MAPE", f"{test_summary.get('mape', 0.0):.2f}%")
+            col_d.metric("Test R²", f"{test_summary.get('r2', 0.0):.4f}")
+            st.caption(
+                f"Validation (5 lứa): RMSE {val_metrics.get('val_rmse', 0.0):.2f} kg | "
+                f"MAPE {val_metrics.get('val_mape', 0.0):.2f}% | R² {val_metrics.get('val_r2', 0.0):.4f}"
+            )
+        else:
+            col_a, col_b = st.columns(2)
+            col_a.metric("Val MAPE", f"{val_metrics.get('val_mape', 0.0):.2f}%")
+            col_b.metric("Val R²", f"{val_metrics.get('val_r2', 0.0):.4f}")
+            col_c, col_d = st.columns(2)
+            col_c.metric("Val RMSE", f"{val_metrics.get('val_rmse', 0.0):.2f} kg")
+            col_d.metric("Val MAE", f"{val_metrics.get('val_mae', 0.0):.2f} kg")
 
         st.divider()
         st.subheader("🌡️ Ngưỡng cảnh báo THI")
@@ -317,8 +352,8 @@ def render_sidebar(predictor: FeedPredictor) -> None:
         st.markdown(
             """
             1. **Tab 1 (Đơn lẻ):** Chọn kịch bản mẫu hoặc nhập thông số ngày hiện tại để xem dự báo & cảnh báo THI ngay.
-            2. **Tab 2 (Hàng loạt):** Tải file CSV mẫu hoặc upload tệp CSV dữ liệu nhiều ngày/lứa nuôi để lập kế hoạch cám.
-            3. **Tab 3 (Hiệu năng):** Xem bảng so sánh G3.1–G3.2, siêu tham số tối ưu và các biểu đồ phân tích 300 dpi.
+            2. **Tab 2 (Hàng loạt):** Tải file CSV mẫu hoặc upload `data/sample_demo_upload.csv` để dự báo trọn lứa 45 ngày.
+            3. **Tab 3 (Hiệu năng):** Xem chỉ số tập Test độc lập (G4.1), giải thích SHAP & lỗi (G4.2) cùng 16 biểu đồ 300 dpi.
             """
         )
 
@@ -547,12 +582,50 @@ def render_tab_batch(predictor: FeedPredictor) -> None:
 
 
 def render_tab_analytics(predictor: FeedPredictor) -> None:
-    """Render Tab 3: Model performance reports, hyperparameters, and 300-dpi figures."""
+    """Render Tab 3: Official Test evaluation (G4.1), SHAP/error analysis (G4.2), and 300-dpi gallery."""
     config = predictor.config
     meta = predictor.metadata
+    test_report = load_json_report(str(config.g4_1_evaluation_json_path))
+    g4_2_summary = load_json_report(str(config.g4_2_summary_json_path))
 
-    st.subheader("📊 Hiệu năng mô hình & Trực quan hóa phân tích dữ liệu")
+    st.subheader("📊 Hiệu năng mô hình, Giải thích SHAP & Phân tích dữ liệu")
 
+    # 1. Official Independent Test KPI Strip (G4.1)
+    test_sum = test_report.get("test_summary", {})
+    shift = test_report.get("generalization_shift", {})
+    test_info = test_report.get("test_split_info", {})
+    if test_sum:
+        st.markdown(
+            f"#### 🎯 Kết quả đánh giá chính thức trên Tập Test độc lập "
+            f"({test_sum.get('num_samples', 225)} dòng — {test_info.get('num_batches', 5)} lứa cuối: "
+            f"`{test_info.get('start_date', '')}` → `{test_info.get('end_date', '')}`)"
+        )
+        t1, t2, t3, t4 = st.columns(4)
+        t1.metric(
+            "Test RMSE",
+            f"{test_sum['rmse']:.2f} kg",
+            delta=f"{shift.get('rmse_diff_test_minus_val', 0.0):+.2f} kg vs Val",
+            delta_color="inverse",
+        )
+        t2.metric(
+            "Test MAE",
+            f"{test_sum['mae']:.2f} kg",
+            delta=f"{shift.get('mae_diff_test_minus_val', 0.0):+.2f} kg vs Val",
+            delta_color="inverse",
+        )
+        t3.metric(
+            "Test MAPE",
+            f"{test_sum['mape']:.2f}%",
+            delta=f"{shift.get('mape_diff_test_minus_val', 0.0):+.2f}% vs Val",
+            delta_color="inverse",
+        )
+        t4.metric(
+            "Test R²",
+            f"{test_sum['r2']:.4f}",
+            delta=f"{shift.get('r2_diff_test_minus_val', 0.0):+.4f} vs Val",
+        )
+
+    st.divider()
     c1, c2 = st.columns([1.0, 1.3], gap="large")
     with c1:
         st.markdown("#### 🏆 Thông số mô hình tối ưu (`model_metadata.json`)")
@@ -568,41 +641,114 @@ def render_tab_analytics(predictor: FeedPredictor) -> None:
             st.dataframe(params_df, width="stretch", hide_index=True)
 
     with c2:
-        st.markdown("#### 📈 Các chỉ số đánh giá (Train / 5-Fold CV / Validation)")
+        st.markdown("#### 📈 Tổng hợp chỉ số Train / 5-Fold CV / Validation / Test")
         metrics = meta.get("metrics", {})
         if metrics:
-            metric_table = pd.DataFrame(
-                [
-                    {"Chỉ số": "5-Fold GroupKFold CV RMSE (kg)", "Giá trị": metrics.get("cv_rmse")},
-                    {"Chỉ số": "Train RMSE (kg)", "Giá trị": metrics.get("train_rmse")},
-                    {"Chỉ số": "Validation RMSE (kg)", "Giá trị": metrics.get("val_rmse")},
-                    {"Chỉ số": "Validation MAE (kg)", "Giá trị": metrics.get("val_mae")},
-                    {"Chỉ số": "Validation MAPE (%)", "Giá trị": metrics.get("val_mape")},
-                    {"Chỉ số": "Validation R²", "Giá trị": metrics.get("val_r2")},
-                    {"Chỉ số": "Overfit Gap = Val - Train RMSE (kg)", "Giá trị": metrics.get("overfit_gap_rmse")},
-                    {"Chỉ số": "Dự báo nhỏ nhất trên Validation (kg)", "Giá trị": metrics.get("min_val_pred")},
-                ]
+            summary_rows = [
+                {"Chỉ số": "5-Fold GroupKFold CV RMSE (kg)", "Giá trị": f"{metrics.get('cv_rmse', 0.0):.4f}"},
+                {"Chỉ số": "Train RMSE (kg)", "Giá trị": f"{metrics.get('train_rmse', 0.0):.4f}"},
+                {"Chỉ số": "Validation RMSE / MAE (kg)", "Giá trị": f"{metrics.get('val_rmse', 0.0):.2f} / {metrics.get('val_mae', 0.0):.2f}"},
+                {"Chỉ số": "Validation MAPE (%) / R²", "Giá trị": f"{metrics.get('val_mape', 0.0):.2f}% / {metrics.get('val_r2', 0.0):.4f}"},
+                {"Chỉ số": "Overfit Gap (Val - Train RMSE, kg)", "Giá trị": f"{metrics.get('overfit_gap_rmse', 0.0):.2f}"},
+            ]
+            if test_sum:
+                summary_rows.extend(
+                    [
+                        {"Chỉ số": "Test RMSE / MAE (kg)", "Giá trị": f"{test_sum['rmse']:.2f} / {test_sum['mae']:.2f}"},
+                        {"Chỉ số": "Test MAPE (%) / R²", "Giá trị": f"{test_sum['mape']:.2f}% / {test_sum['r2']:.4f}"},
+                        {"Chỉ số": "Test Min Pred / Max Error (kg)", "Giá trị": f"{test_sum['min_predicted_kg']:.2f} / {test_sum['max_error_kg']:.2f} (0 dự báo âm)"},
+                    ]
+                )
+            st.dataframe(pd.DataFrame(summary_rows), width="stretch", hide_index=True)
+
+    st.divider()
+    st.markdown("#### 🧪 Đối chiếu Validation vs Tập Test độc lập (G4.1)")
+    g4_1_comp_df = load_csv_report(str(config.g4_1_comparison_csv_path))
+    if not g4_1_comp_df.empty:
+        st.dataframe(g4_1_comp_df, width="stretch", hide_index=True)
+    else:
+        st.warning("Chưa tìm thấy tệp `reports/g4_1_test_comparison.csv`.")
+
+    if test_report.get("breakdown_by_batch") and test_report.get("breakdown_by_growth_stage"):
+        b_col1, b_col2 = st.columns(2, gap="large")
+        with b_col1:
+            st.markdown("##### Phân rã theo 5 lứa Test (`BATCH_021`–`BATCH_025`)")
+            b_df = pd.DataFrame(test_report["breakdown_by_batch"])
+            st.dataframe(
+                b_df[["batch_id", "breed", "mean_flock_size", "rmse", "mae", "mape", "r2", "mean_bias_kg"]],
+                width="stretch",
+                hide_index=True,
             )
-            st.dataframe(metric_table, width="stretch", hide_index=True)
+        with b_col2:
+            st.markdown("##### Phân rã theo 4 giai đoạn sinh trưởng")
+            s_df = pd.DataFrame(test_report["breakdown_by_growth_stage"])
+            st.dataframe(
+                s_df[["growth_stage", "num_samples", "rmse", "mae", "mape", "r2", "min_predicted_kg"]],
+                width="stretch",
+                hide_index=True,
+            )
 
     st.divider()
-    st.markdown("#### ⚖️ Bảng so sánh 5 mô hình ở tham số mặc định (G3.1)")
-    g3_1_df = load_csv_report(str(config.g3_1_comparison_csv_path))
-    if not g3_1_df.empty:
-        st.dataframe(g3_1_df, width="stretch", hide_index=True)
-    else:
-        st.warning("Chưa tìm thấy tệp `reports/g3_1_model_comparison.csv`.")
+    st.markdown("#### 🔍 Giải thích đặc trưng bằng SHAP & Phân tích Top lỗi dự báo (G4.2)")
+    shap_col, err_col = st.columns([1.0, 1.25], gap="large")
+    with shap_col:
+        st.markdown("##### Xếp hạng tầm quan trọng đặc trưng (SHAP / Permutation / Impurity)")
+        shap_imp_df = load_csv_report(str(config.g4_2_feature_importance_path))
+        if not shap_imp_df.empty:
+            st.dataframe(shap_imp_df.head(12), width="stretch", hide_index=True)
+        else:
+            st.warning("Chưa tìm thấy tệp `reports/g4_2_feature_importance.csv`.")
 
-    st.markdown("#### 🔧 Bảng so sánh Trước (G3.1) vs Sau tối ưu Optuna (G3.2)")
-    g3_2_df = load_csv_report(str(config.g3_2_comparison_csv_path))
-    if not g3_2_df.empty:
-        cols_to_show = [c for c in g3_2_df.columns if c != "best_params_json"]
-        st.dataframe(g3_2_df[cols_to_show], width="stretch", hide_index=True)
-    else:
-        st.warning("Chưa tìm thấy tệp `reports/g3_2_tuning_comparison.csv`.")
+    with err_col:
+        st.markdown("##### Top 10 mẫu sai số lớn nhất trên tập Test")
+        top_err_df = load_csv_report(str(config.g4_2_top_errors_path))
+        if not top_err_df.empty:
+            err_mode = st.radio(
+                "Chọn bảng xếp hạng sai số:",
+                options=["top_10_abs_error_kg", "top_10_pct_error"],
+                format_func=lambda v: "Top 10 sai số tuyệt đối (kg)" if v == "top_10_abs_error_kg" else "Top 10 sai số phần trăm (%)",
+                horizontal=True,
+            )
+            err_subset = top_err_df[top_err_df["rank_type"] == err_mode]
+            err_cols = [
+                c
+                for c in (
+                    "error_rank",
+                    "batch_id",
+                    "age_days",
+                    "flock_size",
+                    "actual_feed_kg",
+                    "predicted_feed_kg",
+                    "abs_error_kg",
+                    "pct_error",
+                    "error_cause_detail",
+                )
+                if c in err_subset.columns
+            ]
+            st.dataframe(err_subset[err_cols], width="stretch", hide_index=True)
+        else:
+            st.warning("Chưa tìm thấy tệp `reports/g4_2_top_errors.csv`.")
+
+    recs = g4_2_summary.get("improvement_recommendations", [])
+    if recs:
+        with st.expander("💡 Đề xuất cải tiến kỹ thuật từ phân tích lỗi G4.2"):
+            for idx, rec in enumerate(recs, start=1):
+                st.markdown(f"{idx}. {rec}")
+
+    with st.expander("⚖️ Xem lại bảng so sánh G3.1 (Mặc định) & G3.2 (Trước vs Sau Optuna)"):
+        st.markdown("**So sánh 5 mô hình ở tham số mặc định (G3.1)**")
+        g3_1_df = load_csv_report(str(config.g3_1_comparison_csv_path))
+        if not g3_1_df.empty:
+            st.dataframe(g3_1_df, width="stretch", hide_index=True)
+
+        st.markdown("**So sánh Trước (G3.1) vs Sau tối ưu Optuna (G3.2)**")
+        g3_2_df = load_csv_report(str(config.g3_2_comparison_csv_path))
+        if not g3_2_df.empty:
+            cols_to_show = [c for c in g3_2_df.columns if c != "best_params_json"]
+            st.dataframe(g3_2_df[cols_to_show], width="stretch", hide_index=True)
 
     st.divider()
-    st.markdown("#### 🖼️ Thư viện biểu đồ phân tích & đánh giá (300 dpi)")
+    st.markdown("#### 🖼️ Thư viện trọn bộ biểu đồ phân tích & đánh giá (G2.1 → G4.2, 300 dpi)")
     available_figs = [
         (title, config.reports_figures_dir / fname, caption)
         for title, fname, caption in REPORT_FIGURES
@@ -613,7 +759,7 @@ def render_tab_analytics(predictor: FeedPredictor) -> None:
         return
 
     selected_title = st.selectbox(
-        "Chọn biểu đồ để phóng lớn chi tiết:",
+        f"Chọn biểu đồ để phóng lớn chi tiết ({len(available_figs)} biểu đồ sẵn có):",
         options=[item[0] for item in available_figs],
     )
     for title, path, caption in available_figs:

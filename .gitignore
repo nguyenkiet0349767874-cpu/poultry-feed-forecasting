@@ -38,6 +38,7 @@ data/processed/*
 models/*
 !models/.gitkeep
 *.csv
+!data/sample_demo_upload.csv
 *.parquet
 *.xlsx
 *.pkl

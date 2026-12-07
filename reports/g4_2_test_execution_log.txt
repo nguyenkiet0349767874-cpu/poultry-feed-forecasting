@@ -1,5 +1,5 @@
-﻿=== G4.2 TEST EXECUTION LOG ===
-Timestamp: 2026-12-07 15:56:01 +07:00
+﻿=== G4.2 & G4.3 FINAL TEST EXECUTION LOG ===
+Timestamp: 2026-12-07 16:03:28 +07:00
 Command: .\.venv\Scripts\python.exe -m pytest -v --durations=10
 
 ============================= test session starts =============================
@@ -44,15 +44,15 @@ tests/test_scenarios.py::test_scenario_10_invalid_inputs_raise_value_error PASSE
 tests/test_scenarios.py::test_g4_2_shap_and_error_analysis_artifacts PASSED [100%]
 
 ============================ slowest 10 durations =============================
-2.32s call     tests/test_data_pipeline.py::test_g3_1_model_comparison_and_joblib_fidelity
-1.50s call     tests/test_predictor.py::test_predict_batch_with_lags_and_recursive_fallback
+2.31s call     tests/test_data_pipeline.py::test_g3_1_model_comparison_and_joblib_fidelity
+1.55s call     tests/test_predictor.py::test_predict_batch_with_lags_and_recursive_fallback
 0.23s call     tests/test_data_pipeline.py::test_group_kfold_cv_and_optuna_smoke
-0.11s call     tests/test_data_pipeline.py::test_column_transformer_fit_transform_and_unseen_categories
-0.10s call     tests/test_data_pipeline.py::test_baseline_models_train_and_predict_cleanly
-0.09s call     tests/test_predictor.py::test_predict_single_train_serving_consistency
-0.08s call     tests/test_scenarios.py::test_scenario_09_batch_csv_with_nans_and_unknown_barn
-0.08s call     tests/test_scenarios.py::test_scenario_04_day45_pre_harvest
-0.07s call     tests/test_data_pipeline.py::test_g3_2_best_model_metadata_and_improvement
-0.06s call     tests/test_scenarios.py::test_scenario_08_ross308_vs_cobb500_same_conditions
-============================= 33 passed in 7.86s ==============================
+0.12s call     tests/test_data_pipeline.py::test_column_transformer_fit_transform_and_unseen_categories
+0.11s call     tests/test_predictor.py::test_predict_single_train_serving_consistency
+0.09s call     tests/test_data_pipeline.py::test_baseline_models_train_and_predict_cleanly
+0.09s call     tests/test_scenarios.py::test_scenario_04_day45_pre_harvest
+0.09s call     tests/test_scenarios.py::test_scenario_09_batch_csv_with_nans_and_unknown_barn
+0.09s call     tests/test_scenarios.py::test_scenario_07_small_vs_large_flock_monotonicity
+0.08s call     tests/test_scenarios.py::test_scenario_08_ross308_vs_cobb500_same_conditions
+============================= 33 passed in 7.87s ==============================
 
