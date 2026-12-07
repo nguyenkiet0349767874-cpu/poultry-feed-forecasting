@@ -144,12 +144,76 @@ class FeedPredictor:
         }
 
     def validate_batch_input(self, df: pd.DataFrame) -> None:
-        """Ensure required base columns exist in an uploaded or inference dataframe."""
+        """Ensure required base columns and valid structural bounds exist in inference input."""
         if df.empty:
             raise ValueError("Dữ liệu đầu vào rỗng (không có bản ghi nào).")
         missing = [col for col in self.BASE_REQUIRED_COLUMNS if col not in df.columns]
         if missing:
             raise ValueError(f"Thiếu các cột bắt buộc trong dữ liệu đầu vào: {missing}")
+
+        age_series = pd.to_numeric(df["age_days"], errors="coerce")
+        if (age_series.dropna() <= 0).any() or (age_series.dropna() > 100).any():
+            raise ValueError("Tuổi gà (age_days) phải lớn hơn 0 và nằm trong khoảng [1, 100].")
+
+        flock_series = pd.to_numeric(df["flock_size"], errors="coerce")
+        if (flock_series.dropna() <= 0).any():
+            raise ValueError("Số lượng đàn (flock_size) phải lớn hơn 0.")
+
+        mort_series = pd.to_numeric(df["mortality_count"], errors="coerce")
+        if (mort_series.dropna() < 0).any():
+            raise ValueError("Số gà hao hụt (mortality_count) không được âm.")
+
+    def _validate_single_record(self, record: Dict[str, Any]) -> None:
+        """Strictly validate single-day input values to reject physically impossible inputs."""
+        required_single = (
+            "barn_id",
+            "breed",
+            "age_days",
+            "flock_size",
+            "mortality_count",
+            "avg_weight_g",
+            "temperature_c",
+            "humidity_pct",
+            "lighting_hours",
+        )
+        missing = [k for k in required_single if k not in record or record[k] is None]
+        if missing:
+            raise ValueError(f"Thiếu trường thông tin bắt buộc khi dự báo đơn lẻ: {missing}")
+
+        numeric_checks = (
+            "age_days",
+            "flock_size",
+            "mortality_count",
+            "avg_weight_g",
+            "temperature_c",
+            "humidity_pct",
+            "lighting_hours",
+        )
+        for key in numeric_checks:
+            val = float(record[key])
+            if np.isnan(val) or np.isinf(val):
+                raise ValueError(f"Giá trị '{key}' không hợp lệ (NaN hoặc vô cực).")
+
+        age = float(record["age_days"])
+        if age <= 0 or age > 100:
+            raise ValueError("Tuổi gà (age_days) phải lớn hơn 0 và nằm trong khoảng [1, 100].")
+        if float(record["flock_size"]) <= 0:
+            raise ValueError("Số lượng đàn (flock_size) phải lớn hơn 0.")
+        if float(record["mortality_count"]) < 0:
+            raise ValueError("Số gà hao hụt (mortality_count) không được âm.")
+        if not (0.0 < float(record["avg_weight_g"]) <= 6000.0):
+            raise ValueError("Trọng lượng trung bình (avg_weight_g) phải nằm trong khoảng (0, 6000] g.")
+        if not (-10.0 <= float(record["temperature_c"]) <= 55.0):
+            raise ValueError("Nhiệt độ chuồng (temperature_c) nằm ngoài ngưỡng vật lý hợp lý [-10, 55] °C.")
+        if not (0.0 <= float(record["humidity_pct"]) <= 100.0):
+            raise ValueError("Độ ẩm chuồng (humidity_pct) phải nằm trong khoảng [0, 100]%.")
+        if not (0.0 <= float(record["lighting_hours"]) <= 24.0):
+            raise ValueError("Giờ chiếu sáng (lighting_hours) phải nằm trong khoảng [0, 24] giờ.")
+
+        for lag_key in ("feed_lag_1", "feed_rolling_mean_3d"):
+            if lag_key in record and record[lag_key] is not None:
+                if float(record[lag_key]) < 0.0:
+                    raise ValueError(f"Lượng thức ăn quá khứ '{lag_key}' không được âm.")
 
     def _clean_serving_dataframe(self, df: pd.DataFrame) -> pd.DataFrame:
         """Apply light serving-time cleaning (date parsing, outlier masking, batch imputation)."""
@@ -167,12 +231,23 @@ class FeedPredictor:
         if len(working) > 1:
             masked, _ = self.processor.detect_and_mask_outliers(working)
             cleaned, _ = self.processor.impute_missing_by_batch(masked)
-            return cleaned
+            working = cleaned
+
+        # Safely fill optional lag columns forward within each batch (never bfill)
+        batch_col = self.config.batch_column
+        for lag_col in ("feed_lag_1", "feed_rolling_mean_3d"):
+            if lag_col in working.columns:
+                working[lag_col] = pd.to_numeric(working[lag_col], errors="coerce")
+                working[lag_col] = (
+                    working.groupby(batch_col, group_keys=False)[lag_col]
+                    .transform(lambda s: s.ffill().fillna(0.0))
+                )
 
         return working
 
     def predict_single(self, record: Dict[str, Any]) -> Dict[str, Any]:
         """Predict daily feed consumption (kg) and THI diagnostics for a single farm record."""
+        self._validate_single_record(record)
         single_row = dict(record)
         single_row.setdefault(self.config.batch_column, "BATCH_SINGLE")
         single_row.setdefault(self.config.date_column, pd.Timestamp.today().normalize())

@@ -8,6 +8,8 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 import joblib
 import numpy as np
 import pandas as pd
+import shap
+from sklearn.inspection import permutation_importance
 from sklearn.metrics import mean_absolute_error, r2_score, root_mean_squared_error
 
 from src.config import ProjectConfig
@@ -345,6 +347,234 @@ class RegressionEvaluator:
         predictions_df.to_csv(target_preds, index=False)
 
         return evaluation_payload, comparison_df, predictions_df
+
+    def compute_shap_and_importance(
+        self,
+        config: Optional[ProjectConfig] = None,
+        features_path: Optional[Path] = None,
+        split_info_path: Optional[Path] = None,
+        importance_csv_path: Optional[Path] = None,
+        n_repeats: int = 15,
+    ) -> Tuple[pd.DataFrame, np.ndarray, pd.DataFrame]:
+        """Extract SHAP TreeExplainer values, permutation importance, and impurity importance on Test."""
+        cfg = config or ProjectConfig()
+        processor = FeedDataProcessor(cfg)
+
+        test_df, _ = processor.load_test_split(
+            features_path=features_path,
+            split_info_path=split_info_path,
+        )
+
+        with open(cfg.model_metadata_path, encoding="utf-8") as f:
+            metadata: Dict[str, Any] = json.load(f)
+
+        feature_cols: List[str] = list(metadata["feature_columns"])
+        y_test = test_df[cfg.target_column].to_numpy(dtype=float)
+
+        pipeline = joblib.load(cfg.best_model_path)
+        preprocessor = pipeline.named_steps["preprocessor"]
+        regressor = pipeline.named_steps["regressor"]
+
+        x_test_transformed = preprocessor.transform(test_df[feature_cols])
+        feature_names = list(preprocessor.get_feature_names_out())
+        x_test_transformed_df = pd.DataFrame(x_test_transformed, columns=feature_names)
+
+        explainer = shap.TreeExplainer(regressor)
+        shap_values = np.asarray(explainer.shap_values(x_test_transformed), dtype=float)
+        if shap_values.ndim == 3:
+            shap_values = shap_values[:, :, 0]
+
+        mean_abs_shap = np.mean(np.abs(shap_values), axis=0)
+        shap_share_pct = (mean_abs_shap / np.maximum(np.sum(mean_abs_shap), 1e-12)) * 100.0
+
+        impurity_imp = (
+            np.asarray(regressor.feature_importances_, dtype=float)
+            if hasattr(regressor, "feature_importances_")
+            else np.zeros(len(feature_names), dtype=float)
+        )
+        impurity_pct = (impurity_imp / np.maximum(np.sum(impurity_imp), 1e-12)) * 100.0
+
+        perm = permutation_importance(
+            regressor,
+            x_test_transformed,
+            y_test,
+            scoring="neg_root_mean_squared_error",
+            n_repeats=n_repeats,
+            random_state=cfg.random_state,
+            n_jobs=1,
+        )
+
+        importance_df = pd.DataFrame(
+            {
+                "feature": feature_names,
+                "mean_abs_shap_kg": np.round(mean_abs_shap, 4),
+                "shap_share_pct": np.round(shap_share_pct, 2),
+                "permutation_rmse_increase_kg": np.round(perm.importances_mean, 4),
+                "permutation_std_kg": np.round(perm.importances_std, 4),
+                "impurity_importance": np.round(impurity_imp, 6),
+                "impurity_share_pct": np.round(impurity_pct, 2),
+            }
+        ).sort_values(by="mean_abs_shap_kg", ascending=False).reset_index(drop=True)
+        importance_df.insert(0, "shap_rank", np.arange(1, len(importance_df) + 1))
+
+        target_csv = (
+            Path(importance_csv_path)
+            if importance_csv_path is not None
+            else cfg.g4_2_feature_importance_path
+        )
+        target_csv.parent.mkdir(parents=True, exist_ok=True)
+        importance_df.to_csv(target_csv, index=False)
+
+        return importance_df, shap_values, x_test_transformed_df
+
+    def analyze_test_errors(
+        self,
+        config: Optional[ProjectConfig] = None,
+        predictions_csv_path: Optional[Path] = None,
+        importance_df: Optional[pd.DataFrame] = None,
+        top_errors_csv_path: Optional[Path] = None,
+        summary_json_path: Optional[Path] = None,
+    ) -> Tuple[pd.DataFrame, Dict[str, Any]]:
+        """Extract Top 10 absolute & percentage Test errors and categorize root causes."""
+        cfg = config or ProjectConfig()
+        processor = FeedDataProcessor(cfg)
+
+        train_df, _, _ = processor.load_train_val_splits()
+        train_min_flock = float(train_df["flock_size"].min())
+        train_max_flock = float(train_df["flock_size"].max())
+
+        preds_path = Path(predictions_csv_path) if predictions_csv_path is not None else cfg.g4_1_predictions_csv_path
+        if not preds_path.exists():
+            raise FileNotFoundError(f"G4.1 test predictions not found: {preds_path}")
+        preds_df = pd.read_csv(preds_path, parse_dates=[cfg.date_column])
+
+        def _classify_cause(row: pd.Series) -> Tuple[str, str]:
+            tags: List[str] = []
+            flock = float(row["flock_size"])
+            age = int(row["age_days"])
+            thi = float(row["thi"])
+            temp_dev = float(row["temp_deviation_c"])
+
+            if flock < train_min_flock or flock > train_max_flock:
+                tags.append("Quy mô đàn ngoài miền Train")
+            if age == 1:
+                tags.append("Khởi động ngày 1 (feed_lag_1=0)")
+            if age >= 36:
+                tags.append("Giai đoạn cuối Tuần 6–7 (lượng ăn cao)")
+            if thi >= float(cfg.thi_thresholds["alert_max"]) or abs(temp_dev) >= 3.0:
+                tags.append("Biến động nhiệt ẩm / Stress nhiệt-lạnh")
+
+            if age == 1:
+                primary = "Khởi động ngày đầu (age_days == 1, feed_lag_1 = 0)"
+            elif flock < train_min_flock or flock > train_max_flock:
+                primary = "Ngoại suy quy mô đàn (flock_size ngoài miền Train)"
+            elif age >= 36:
+                primary = "Giai đoạn cuối xuất chuồng (Tuần 6–7, lượng ăn lớn)"
+            elif thi >= float(cfg.thi_thresholds["alert_max"]) or abs(temp_dev) >= 3.0:
+                primary = "Biến động thời tiết / Stress nhiệt hoặc lạnh"
+            else:
+                primary = "Dao động sinh học bình thường"
+
+            tag_str = " + ".join(tags) if tags else primary
+            return primary, tag_str
+
+        causes = preds_df.apply(_classify_cause, axis=1)
+        preds_df["error_cause_group"] = [c[0] for c in causes]
+        preds_df["error_cause_detail"] = [c[1] for c in causes]
+
+        export_cols = [
+            "date",
+            "batch_id",
+            "barn_id",
+            "breed",
+            "age_days",
+            "growth_stage",
+            "flock_size",
+            "temperature_c",
+            "humidity_pct",
+            "thi",
+            "temp_deviation_c",
+            "feed_lag_1",
+            "actual_feed_kg",
+            "predicted_feed_kg",
+            "residual_kg",
+            "abs_error_kg",
+            "pct_error",
+            "error_cause_group",
+            "error_cause_detail",
+        ]
+
+        top_abs = preds_df.nlargest(10, "abs_error_kg")[export_cols].copy()
+        top_abs.insert(0, "error_rank", np.arange(1, len(top_abs) + 1))
+        top_abs.insert(0, "rank_type", "top_10_abs_error_kg")
+
+        top_pct = preds_df.nlargest(10, "pct_error")[export_cols].copy()
+        top_pct.insert(0, "error_rank", np.arange(1, len(top_pct) + 1))
+        top_pct.insert(0, "rank_type", "top_10_pct_error")
+
+        top_errors_df = pd.concat([top_abs, top_pct], ignore_index=True)
+
+        target_top_csv = (
+            Path(top_errors_csv_path) if top_errors_csv_path is not None else cfg.g4_2_top_errors_path
+        )
+        target_top_csv.parent.mkdir(parents=True, exist_ok=True)
+        top_errors_df.to_csv(target_top_csv, index=False)
+
+        cause_breakdown = self.evaluate_by_group(
+            preds_df,
+            group_col="error_cause_group",
+            extra_context_cols=["actual_feed_kg", "flock_size", "thi"],
+        )
+        for row in cause_breakdown:
+            row["pct_of_test_samples"] = round(row["num_samples"] / len(preds_df) * 100.0, 2)
+        cause_breakdown.sort(key=lambda r: r["rmse"], reverse=True)
+
+        out_of_domain_mask = (preds_df["flock_size"] < train_min_flock) | (preds_df["flock_size"] > train_max_flock)
+
+        summary_payload: Dict[str, Any] = {
+            "total_test_samples": int(len(preds_df)),
+            "train_flock_size_range": [int(train_min_flock), int(train_max_flock)],
+            "test_flock_size_range": [int(preds_df["flock_size"].min()), int(preds_df["flock_size"].max())],
+            "out_of_domain_flock_samples": int(out_of_domain_mask.sum()),
+            "out_of_domain_batches": sorted(preds_df.loc[out_of_domain_mask, "batch_id"].unique().tolist()),
+            "error_cause_breakdown": cause_breakdown,
+            "top_5_abs_errors_preview": top_abs.head(5).assign(
+                date=lambda d: d["date"].dt.strftime("%Y-%m-%d")
+            ).to_dict(orient="records"),
+            "top_5_pct_errors_preview": top_pct.head(5).assign(
+                date=lambda d: d["date"].dt.strftime("%Y-%m-%d")
+            ).to_dict(orient="records"),
+            "top_10_shap_features": (
+                importance_df.head(10).to_dict(orient="records") if importance_df is not None else []
+            ),
+            "improvement_recommendations": [
+                "Chuẩn hóa biến mục tiêu thành định mức trên mỗi con (feed_per_bird_g = feed_consumption_kg * 1000 / flock_size) rồi nhân lại với flock_size / 1000 sau dự báo để loại bỏ hoàn toàn giới hạn ngoại suy quy mô đàn (flock_size < 8.781) của mô hình cây.",
+                "Khởi tạo đặc trưng feed_lag_1 cho ngày tuổi đầu tiên (age_days == 1) bằng định mức chuẩn theo giống gà và quy mô đàn thay vì 0.0 (hoặc dùng nhánh mô hình riêng cho ngày 1) nhằm triệt tiêu sai số khởi động lạnh (13–20% MAPE ngày 1).",
+                "Bổ sung dữ liệu đa năm đầy đủ cả 4 mùa và các đợt rét đậm mùa đông để mô hình học chính xác hơn phản ứng tăng ăn sinh nhiệt khi nhiệt độ xuống thấp dưới 19°C ở giai đoạn xuất chuồng Tuần 6–7.",
+            ],
+        }
+
+        target_summary = (
+            Path(summary_json_path) if summary_json_path is not None else cfg.g4_2_summary_json_path
+        )
+        target_summary.parent.mkdir(parents=True, exist_ok=True)
+        with open(target_summary, "w", encoding="utf-8") as f:
+            json.dump(summary_payload, f, indent=2, ensure_ascii=False)
+
+        return top_errors_df, summary_payload
+
+    def run_shap_and_error_analysis(
+        self,
+        config: Optional[ProjectConfig] = None,
+    ) -> Tuple[pd.DataFrame, np.ndarray, pd.DataFrame, pd.DataFrame, Dict[str, Any]]:
+        """Execute full G4.2 SHAP feature explanation and Test error root-cause analysis."""
+        cfg = config or ProjectConfig()
+        importance_df, shap_values, x_test_transformed_df = self.compute_shap_and_importance(config=cfg)
+        top_errors_df, summary_payload = self.analyze_test_errors(
+            config=cfg,
+            importance_df=importance_df,
+        )
+        return importance_df, shap_values, x_test_transformed_df, top_errors_df, summary_payload
 
     @staticmethod
     def compare_models(results: List[EvaluationMetrics]) -> pd.DataFrame:

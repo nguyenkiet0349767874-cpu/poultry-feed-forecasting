@@ -29,6 +29,10 @@ class ProjectConfig:
     g4_1_evaluation_json_filename: str = "g4_1_test_evaluation.json"
     g4_1_comparison_csv_filename: str = "g4_1_test_comparison.csv"
     g4_1_predictions_csv_filename: str = "g4_1_test_predictions.csv"
+    g4_2_feature_importance_filename: str = "g4_2_feature_importance.csv"
+    g4_2_top_errors_filename: str = "g4_2_top_errors.csv"
+    g4_2_summary_json_filename: str = "g4_2_analysis_summary.json"
+    g4_2_test_log_filename: str = "g4_2_test_execution_log.txt"
     best_model_filename: str = "best_feed_model.joblib"
     model_metadata_filename: str = "model_metadata.json"
     random_state: int = 42
@@ -180,6 +184,22 @@ class ProjectConfig:
     @property
     def g4_1_predictions_csv_path(self) -> Path:
         return self.reports_dir / self.g4_1_predictions_csv_filename
+
+    @property
+    def g4_2_feature_importance_path(self) -> Path:
+        return self.reports_dir / self.g4_2_feature_importance_filename
+
+    @property
+    def g4_2_top_errors_path(self) -> Path:
+        return self.reports_dir / self.g4_2_top_errors_filename
+
+    @property
+    def g4_2_summary_json_path(self) -> Path:
+        return self.reports_dir / self.g4_2_summary_json_filename
+
+    @property
+    def g4_2_test_log_path(self) -> Path:
+        return self.reports_dir / self.g4_2_test_log_filename
 
     @property
     def engineered_numeric_features(self) -> List[str]:
