@@ -55,6 +55,35 @@ class FeedDataProcessor:
         path = Path(file_path) if file_path is not None else self.config.features_data_path
         return self._load_dataset(path)
 
+    def load_train_val_splits(
+        self,
+        features_path: Optional[Path] = None,
+        split_info_path: Optional[Path] = None,
+    ) -> Tuple[pd.DataFrame, pd.DataFrame, Dict[str, Any]]:
+        """Load strictly the Train and Validation splits defined in data_split_info.json."""
+        df = self.load_features_data(features_path)
+        info_path = Path(split_info_path) if split_info_path is not None else self.config.split_info_path
+        if not info_path.exists():
+            raise FileNotFoundError(f"Split metadata not found: {info_path}")
+
+        with open(info_path, encoding="utf-8") as f:
+            split_info: Dict[str, Any] = json.load(f)
+
+        batch_col = self.config.batch_column
+        train_batches = set(split_info["train"]["batches"])
+        val_batches = set(split_info["val"]["batches"])
+        test_batches = set(split_info["test"]["batches"])
+
+        if not train_batches.isdisjoint(val_batches) or not train_batches.isdisjoint(test_batches) or not val_batches.isdisjoint(test_batches):
+            raise ValueError("Train, validation, and test batches must be strictly disjoint.")
+
+        train_df = df[df[batch_col].isin(train_batches)].copy().reset_index(drop=True)
+        val_df = df[df[batch_col].isin(val_batches)].copy().reset_index(drop=True)
+        if train_df.empty or val_df.empty:
+            raise ValueError("Loaded train and validation splits must not be empty.")
+
+        return train_df, val_df, split_info
+
     def validate_schema(self, df: pd.DataFrame) -> None:
         """Verify that required input and target columns exist in the dataframe."""
         missing_cols = [col for col in self.config.required_columns if col not in df.columns]

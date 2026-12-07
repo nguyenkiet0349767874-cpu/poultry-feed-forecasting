@@ -1,0 +1,118 @@
+{
+  "split_strategy": "chronological_batch_split",
+  "train_batches": [
+    "BATCH_001",
+    "BATCH_002",
+    "BATCH_003",
+    "BATCH_004",
+    "BATCH_005",
+    "BATCH_006",
+    "BATCH_007",
+    "BATCH_008",
+    "BATCH_009",
+    "BATCH_010",
+    "BATCH_011",
+    "BATCH_012",
+    "BATCH_013",
+    "BATCH_014",
+    "BATCH_015"
+  ],
+  "val_batches": [
+    "BATCH_016",
+    "BATCH_017",
+    "BATCH_018",
+    "BATCH_019",
+    "BATCH_020"
+  ],
+  "test_batches_locked": [
+    "BATCH_021",
+    "BATCH_022",
+    "BATCH_023",
+    "BATCH_024",
+    "BATCH_025"
+  ],
+  "train_rows": 675,
+  "val_rows": 225,
+  "test_rows_locked": 225,
+  "best_candidate_by_val_rmse": "Ridge Regression",
+  "best_candidate_path": "C:\\Doancoso2_hethongdubaoluongthucan\\models\\g3_1_best_candidate.joblib",
+  "candidate_paths": {
+    "Ridge Regression": "C:\\Doancoso2_hethongdubaoluongthucan\\models\\candidates\\ridge.joblib",
+    "Random Forest": "C:\\Doancoso2_hethongdubaoluongthucan\\models\\candidates\\random_forest.joblib",
+    "XGBoost": "C:\\Doancoso2_hethongdubaoluongthucan\\models\\candidates\\xgboost.joblib",
+    "LightGBM": "C:\\Doancoso2_hethongdubaoluongthucan\\models\\candidates\\lightgbm.joblib",
+    "Gradient Boosting": "C:\\Doancoso2_hethongdubaoluongthucan\\models\\candidates\\gradient_boosting.joblib"
+  },
+  "models": [
+    {
+      "model_name": "Ridge Regression",
+      "train_rmse": 52.2583,
+      "train_mae": 39.283,
+      "train_mape": 4.7981,
+      "train_r2": 0.9946,
+      "val_rmse": 46.3838,
+      "val_mae": 36.5909,
+      "val_mape": 5.5519,
+      "val_r2": 0.9952,
+      "model_key": "ridge",
+      "train_time_sec": 0.0446,
+      "num_raw_features": 19
+    },
+    {
+      "model_name": "XGBoost",
+      "train_rmse": 6.7807,
+      "train_mae": 5.1463,
+      "train_mape": 0.5709,
+      "train_r2": 0.9999,
+      "val_rmse": 57.4768,
+      "val_mae": 42.045,
+      "val_mape": 3.6386,
+      "val_r2": 0.9926,
+      "model_key": "xgboost",
+      "train_time_sec": 1.4253,
+      "num_raw_features": 19
+    },
+    {
+      "model_name": "Random Forest",
+      "train_rmse": 23.436,
+      "train_mae": 16.396,
+      "train_mape": 1.2872,
+      "train_r2": 0.9989,
+      "val_rmse": 57.6031,
+      "val_mae": 41.7417,
+      "val_mape": 3.5667,
+      "val_r2": 0.9926,
+      "model_key": "random_forest",
+      "train_time_sec": 0.197,
+      "num_raw_features": 19
+    },
+    {
+      "model_name": "LightGBM",
+      "train_rmse": 18.5614,
+      "train_mae": 12.0323,
+      "train_mape": 1.038,
+      "train_r2": 0.9993,
+      "val_rmse": 61.2263,
+      "val_mae": 43.1779,
+      "val_mape": 3.7503,
+      "val_r2": 0.9916,
+      "model_key": "lightgbm",
+      "train_time_sec": 0.0951,
+      "num_raw_features": 19
+    },
+    {
+      "model_name": "Gradient Boosting",
+      "train_rmse": 28.8531,
+      "train_mae": 21.8911,
+      "train_mape": 1.9371,
+      "train_r2": 0.9984,
+      "val_rmse": 63.4514,
+      "val_mae": 46.0298,
+      "val_mape": 4.1242,
+      "val_r2": 0.991,
+      "model_key": "gradient_boosting",
+      "train_time_sec": 0.1817,
+      "num_raw_features": 19
+    }
+  ]
+}

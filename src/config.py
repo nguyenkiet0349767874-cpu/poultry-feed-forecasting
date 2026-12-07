@@ -21,6 +21,9 @@ class ProjectConfig:
     split_info_filename: str = "data_split_info.json"
     baseline_metrics_filename: str = "g2_3_baseline_metrics.json"
     baseline_comparison_filename: str = "g2_3_baseline_comparison.csv"
+    g3_1_comparison_csv_filename: str = "g3_1_model_comparison.csv"
+    g3_1_comparison_json_filename: str = "g3_1_model_comparison.json"
+    g3_1_best_candidate_filename: str = "g3_1_best_candidate.joblib"
     random_state: int = 42
 
     id_columns: List[str] = field(default_factory=lambda: ["batch_id"])
@@ -94,6 +97,14 @@ class ProjectConfig:
         return self.root_dir / "models"
 
     @property
+    def candidates_dir(self) -> Path:
+        return self.models_dir / "candidates"
+
+    @property
+    def g3_1_best_candidate_path(self) -> Path:
+        return self.models_dir / self.g3_1_best_candidate_filename
+
+    @property
     def reports_dir(self) -> Path:
         return self.root_dir / "reports"
 
@@ -116,6 +127,14 @@ class ProjectConfig:
     @property
     def baseline_comparison_path(self) -> Path:
         return self.reports_dir / self.baseline_comparison_filename
+
+    @property
+    def g3_1_comparison_csv_path(self) -> Path:
+        return self.reports_dir / self.g3_1_comparison_csv_filename
+
+    @property
+    def g3_1_comparison_json_path(self) -> Path:
+        return self.reports_dir / self.g3_1_comparison_json_filename
 
     @property
     def engineered_numeric_features(self) -> List[str]:

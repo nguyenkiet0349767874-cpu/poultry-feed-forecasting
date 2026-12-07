@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+import joblib
 import numpy as np
 import pandas as pd
 import pytest
@@ -235,4 +236,53 @@ def test_baseline_models_train_and_predict_cleanly(tmp_path: Path) -> None:
         )
         assert preds.shape == (len(val_df),)
         assert not np.isnan(preds).any()
+
+
+def test_g3_1_model_comparison_and_joblib_fidelity(tmp_path: Path) -> None:
+    config = ProjectConfig()
+    trainer = ModelTrainer(config=config)
+
+    train_df, val_df, split_info = trainer.processor.load_train_val_splits()
+    assert len(train_df) == 675
+    assert len(val_df) == 225
+    assert set(train_df["batch_id"]).isdisjoint(set(split_info["test"]["batches"]))
+    assert set(val_df["batch_id"]).isdisjoint(set(split_info["test"]["batches"]))
+
+    csv_out = tmp_path / "g3_1_comparison.csv"
+    json_out = tmp_path / "g3_1_comparison.json"
+    best_out = tmp_path / "g3_1_best.joblib"
+    candidates_dir = tmp_path / "candidates"
+
+    comp_df, payload, trained_pipelines = trainer.run_model_comparison(
+        comparison_csv_path=csv_out,
+        comparison_json_path=json_out,
+        best_model_path=best_out,
+        candidates_dir=candidates_dir,
+    )
+
+    assert csv_out.exists()
+    assert json_out.exists()
+    assert best_out.exists()
+    assert len(comp_df) == 5
+    assert not comp_df.isna().any().any()
+    assert (comp_df["train_time_sec"] >= 0).all()
+    assert payload["test_rows_locked"] == 225
+
+    feature_cols = [*config.engineered_numeric_features, *config.categorical_features]
+    for label, pipe in trained_pipelines.items():
+        mem_preds = pipe.predict(val_df[feature_cols])
+        assert mem_preds.shape == (len(val_df),)
+        assert not np.isnan(mem_preds).any()
+        assert (mem_preds > -25.0).all()
+        if label != "Ridge Regression":
+            assert (mem_preds > 0.0).all()
+
+        reloaded = joblib.load(payload["candidate_paths"][label])
+        disk_preds = reloaded.predict(val_df[feature_cols])
+        assert np.allclose(mem_preds, disk_preds, atol=1e-12)
+
+    best_reloaded = joblib.load(best_out)
+    best_mem = trained_pipelines[payload["best_candidate_by_val_rmse"]].predict(val_df[feature_cols])
+    assert np.allclose(best_mem, best_reloaded.predict(val_df[feature_cols]), atol=1e-12)
+
 
