@@ -1,16 +1,24 @@
 """Core package for the Chicken Farm Feed Consumption Forecasting system."""
 
-from src.config import ProjectConfig
-from src.data_processor import FeedDataProcessor
-from src.evaluator import EvaluationMetrics, RegressionEvaluator
-from src.model_trainer import ModelTrainer
-from src.predictor import FeedPredictor
+from importlib import import_module
+from typing import Any
 
-__all__ = [
-    "ProjectConfig",
-    "FeedDataProcessor",
-    "EvaluationMetrics",
-    "RegressionEvaluator",
-    "ModelTrainer",
-    "FeedPredictor",
-]
+_EXPORTS = {
+    "ProjectConfig": ("src.config", "ProjectConfig"),
+    "PoultryDataGenerator": ("src.data_generator", "PoultryDataGenerator"),
+    "FeedDataProcessor": ("src.data_processor", "FeedDataProcessor"),
+    "EvaluationMetrics": ("src.evaluator", "EvaluationMetrics"),
+    "RegressionEvaluator": ("src.evaluator", "RegressionEvaluator"),
+    "ModelTrainer": ("src.model_trainer", "ModelTrainer"),
+    "FeedPredictor": ("src.predictor", "FeedPredictor"),
+}
+
+__all__ = list(_EXPORTS.keys())
+
+
+def __getattr__(name: str) -> Any:
+    if name in _EXPORTS:
+        module_name, attr_name = _EXPORTS[name]
+        module = import_module(module_name)
+        return getattr(module, attr_name)
+    raise AttributeError(f"module 'src' has no attribute {name!r}")

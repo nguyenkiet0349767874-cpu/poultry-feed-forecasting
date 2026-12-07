@@ -11,19 +11,24 @@ class ProjectConfig:
 
     root_dir: Path = field(default_factory=lambda: Path(__file__).resolve().parent.parent)
     target_column: str = "feed_consumption_kg"
+    date_column: str = "date"
+    raw_data_filename: str = "poultry_feed_raw.csv"
+    processed_data_filename: str = "poultry_feed_processed.csv"
     random_state: int = 42
 
+    group_columns: List[str] = field(default_factory=lambda: ["batch_id", "barn_id"])
+    categorical_features: List[str] = field(default_factory=lambda: ["breed"])
     numeric_features: List[str] = field(
         default_factory=lambda: [
             "age_days",
             "flock_size",
-            "avg_weight_kg",
+            "mortality_count",
+            "avg_weight_g",
             "temperature_c",
             "humidity_pct",
-            "mortality_rate",
+            "lighting_hours",
         ]
     )
-    categorical_features: List[str] = field(default_factory=lambda: ["breed"])
 
     @property
     def data_raw_dir(self) -> Path:
@@ -32,6 +37,14 @@ class ProjectConfig:
     @property
     def data_processed_dir(self) -> Path:
         return self.root_dir / "data" / "processed"
+
+    @property
+    def raw_data_path(self) -> Path:
+        return self.data_raw_dir / self.raw_data_filename
+
+    @property
+    def processed_data_path(self) -> Path:
+        return self.data_processed_dir / self.processed_data_filename
 
     @property
     def models_dir(self) -> Path:
@@ -43,4 +56,10 @@ class ProjectConfig:
 
     @property
     def required_columns(self) -> List[str]:
-        return [*self.numeric_features, *self.categorical_features, self.target_column]
+        return [
+            self.date_column,
+            *self.group_columns,
+            *self.categorical_features,
+            *self.numeric_features,
+            self.target_column,
+        ]

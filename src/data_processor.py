@@ -14,15 +14,15 @@ class FeedDataProcessor:
     def __init__(self, config: Optional[ProjectConfig] = None) -> None:
         self.config = config or ProjectConfig()
 
-    def load_raw_data(self, file_path: Path) -> pd.DataFrame:
-        """Load raw dataset from CSV or Parquet."""
-        path = Path(file_path)
+    def load_raw_data(self, file_path: Optional[Path] = None) -> pd.DataFrame:
+        """Load raw dataset from CSV or Parquet (defaults to configured raw_data_path)."""
+        path = Path(file_path) if file_path is not None else self.config.raw_data_path
         if not path.exists():
             raise FileNotFoundError(f"Dataset not found: {path}")
 
         suffix = path.suffix.lower()
         if suffix == ".csv":
-            return pd.read_csv(path)
+            return pd.read_csv(path, parse_dates=[self.config.date_column])
         if suffix == ".parquet":
             return pd.read_parquet(path)
         raise ValueError(f"Unsupported file format: {suffix}")
@@ -36,7 +36,13 @@ class FeedDataProcessor:
     def clean_data(self, df: pd.DataFrame) -> pd.DataFrame:
         """Remove exact duplicates and enforce valid non-negative numeric ranges."""
         cleaned = df.copy().drop_duplicates()
-        for col in ("age_days", "flock_size", "avg_weight_kg", self.config.target_column):
+        for col in (
+            "age_days",
+            "flock_size",
+            "mortality_count",
+            "avg_weight_g",
+            self.config.target_column,
+        ):
             if col in cleaned.columns:
                 cleaned = cleaned[cleaned[col] >= 0]
         return cleaned.reset_index(drop=True)
