@@ -1,0 +1,54 @@
+{
+  "strategy": "chronological_batch_split",
+  "total_batches": 25,
+  "total_rows": 1125,
+  "train": {
+    "num_batches": 15,
+    "num_rows": 675,
+    "batches": [
+      "BATCH_001",
+      "BATCH_002",
+      "BATCH_003",
+      "BATCH_004",
+      "BATCH_005",
+      "BATCH_006",
+      "BATCH_007",
+      "BATCH_008",
+      "BATCH_009",
+      "BATCH_010",
+      "BATCH_011",
+      "BATCH_012",
+      "BATCH_013",
+      "BATCH_014",
+      "BATCH_015"
+    ],
+    "start_date": "2024-01-05",
+    "end_date": "2024-09-11"
+  },
+  "val": {
+    "num_batches": 5,
+    "num_rows": 225,
+    "batches": [
+      "BATCH_016",
+      "BATCH_017",
+      "BATCH_018",
+      "BATCH_019",
+      "BATCH_020"
+    ],
+    "start_date": "2024-08-17",
+    "end_date": "2024-11-25"
+  },
+  "test": {
+    "num_batches": 5,
+    "num_rows": 225,
+    "batches": [
+      "BATCH_021",
+      "BATCH_022",
+      "BATCH_023",
+      "BATCH_024",
+      "BATCH_025"
+    ],
+    "start_date": "2024-10-31",
+    "end_date": "2025-02-08"
+  }
+}

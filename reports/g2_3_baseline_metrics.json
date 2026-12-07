@@ -1,0 +1,68 @@
+{
+  "train_rows": 675,
+  "val_rows": 225,
+  "test_rows_locked": 225,
+  "best_baseline_by_val_rmse": "Ridge Regression (After FE)",
+  "models": [
+    {
+      "model_name": "Ridge Regression (After FE)",
+      "train_rmse": 52.2583,
+      "train_mae": 39.283,
+      "train_mape": 4.7981,
+      "train_r2": 0.9946,
+      "val_rmse": 46.3838,
+      "val_mae": 36.5909,
+      "val_mape": 5.5519,
+      "val_r2": 0.9952,
+      "num_raw_features": 19
+    },
+    {
+      "model_name": "Linear Regression (After FE)",
+      "train_rmse": 51.2016,
+      "train_mae": 39.1976,
+      "train_mape": 4.8967,
+      "train_r2": 0.9948,
+      "val_rmse": 52.675,
+      "val_mae": 42.3515,
+      "val_mape": 6.5592,
+      "val_r2": 0.9938,
+      "num_raw_features": 19
+    },
+    {
+      "model_name": "Naive Persistence (feed_lag_1)",
+      "train_rmse": 95.573,
+      "train_mae": 75.533,
+      "train_mape": 9.0146,
+      "train_r2": 0.9819,
+      "val_rmse": 72.0025,
+      "val_mae": 59.2675,
+      "val_mape": 8.5402,
+      "val_r2": 0.9884,
+      "num_raw_features": 19
+    },
+    {
+      "model_name": "Linear Regression (Before FE)",
+      "train_rmse": 153.6897,
+      "train_mae": 122.3692,
+      "train_mape": 18.0294,
+      "train_r2": 0.9532,
+      "val_rmse": 157.1773,
+      "val_mae": 121.4097,
+      "val_mape": 23.2529,
+      "val_r2": 0.9448,
+      "num_raw_features": 9
+    },
+    {
+      "model_name": "Ridge Regression (Before FE)",
+      "train_rmse": 153.7539,
+      "train_mae": 122.4823,
+      "train_mape": 17.963,
+      "train_r2": 0.9532,
+      "val_rmse": 157.211,
+      "val_mae": 121.6245,
+      "val_mape": 23.0807,
+      "val_r2": 0.9447,
+      "num_raw_features": 9
+    }
+  ]
+}

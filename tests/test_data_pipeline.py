@@ -10,6 +10,7 @@ import pytest
 from src.config import ProjectConfig
 from src.data_generator import PoultryDataGenerator
 from src.data_processor import FeedDataProcessor
+from src.model_trainer import ModelTrainer, NaivePersistenceRegressor
 
 
 def test_generated_dataset_structure_and_anomalies(tmp_path: Path) -> None:
@@ -121,3 +122,117 @@ def test_column_transformer_fit_transform_and_unseen_categories() -> None:
     unseen_out = std_pipeline.transform(unseen_df)
     assert unseen_out.shape[0] == 2
     assert not np.isnan(unseen_out).any()
+
+
+def test_feature_engineering_has_no_future_leakage() -> None:
+    processor = FeedDataProcessor()
+    df_base = pd.DataFrame(
+        {
+            "date": pd.date_range("2024-01-01", periods=5, freq="D"),
+            "batch_id": ["BATCH_X"] * 5,
+            "barn_id": ["BARN_A"] * 5,
+            "breed": ["Ross 308"] * 5,
+            "age_days": [1, 2, 3, 4, 5],
+            "flock_size": [10000, 9995, 9990, 9985, 9980],
+            "mortality_count": [5, 5, 5, 5, 5],
+            "avg_weight_g": [55.0, 72.0, 92.0, 115.0, 140.0],
+            "temperature_c": [32.0, 31.5, 31.0, 30.5, 30.0],
+            "humidity_pct": [60.0, 62.0, 63.0, 64.0, 65.0],
+            "lighting_hours": [23.0, 23.0, 23.0, 23.0, 23.0],
+            "feed_consumption_kg": [150.0, 180.0, 210.0, 250.0, 290.0],
+        }
+    )
+
+    fe_orig = processor.engineer_features(df_base)
+
+    # Day 1 must initialize lags & weight gain to 0.0 (never bfill)
+    assert fe_orig.loc[0, "feed_lag_1"] == pytest.approx(0.0)
+    assert fe_orig.loc[0, "feed_rolling_mean_3d"] == pytest.approx(0.0)
+    assert fe_orig.loc[0, "weight_gain_1d"] == pytest.approx(0.0)
+    # Day 4 rolling mean uses days 1, 2, 3 -> mean(150, 180, 210) = 180.0
+    assert fe_orig.loc[3, "feed_lag_1"] == pytest.approx(210.0)
+    assert fe_orig.loc[3, "feed_rolling_mean_3d"] == pytest.approx(180.0)
+
+    # Mutate current day 4 (idx 3) and future day 5 (idx 4) targets:
+    # Day 4's lag & rolling features must remain strictly unchanged!
+    df_mutated = df_base.copy()
+    df_mutated.loc[3, "feed_consumption_kg"] = 999.0
+    df_mutated.loc[4, "feed_consumption_kg"] = 1500.0
+    fe_mutated = processor.engineer_features(df_mutated)
+
+    assert fe_mutated.loc[3, "feed_lag_1"] == pytest.approx(fe_orig.loc[3, "feed_lag_1"])
+    assert fe_mutated.loc[3, "feed_rolling_mean_3d"] == pytest.approx(
+        fe_orig.loc[3, "feed_rolling_mean_3d"]
+    )
+
+
+def test_chronological_batch_split_is_disjoint_and_ordered() -> None:
+    config = ProjectConfig()
+    processor = FeedDataProcessor(config=config)
+    clean_df = processor.load_clean_data()
+    featured_df = processor.engineer_features(clean_df)
+
+    train_df, val_df, test_df, split_info = processor.split_batches_chronological(featured_df)
+
+    train_batches = set(train_df["batch_id"].unique())
+    val_batches = set(val_df["batch_id"].unique())
+    test_batches = set(test_df["batch_id"].unique())
+
+    assert len(train_batches) == 15
+    assert len(val_batches) == 5
+    assert len(test_batches) == 5
+    assert train_batches.isdisjoint(val_batches)
+    assert train_batches.isdisjoint(test_batches)
+    assert val_batches.isdisjoint(test_batches)
+
+    # Verify chronological ordering of batch start dates across splits
+    batch_starts = featured_df.groupby("batch_id")["date"].min()
+    max_train_start = batch_starts[list(train_batches)].max()
+    min_val_start = batch_starts[list(val_batches)].min()
+    max_val_start = batch_starts[list(val_batches)].max()
+    min_test_start = batch_starts[list(test_batches)].min()
+
+    assert max_train_start <= min_val_start
+    assert max_val_start <= min_test_start
+    assert split_info["train"]["num_rows"] == 675
+    assert split_info["val"]["num_rows"] == 225
+    assert split_info["test"]["num_rows"] == 225
+
+
+def test_baseline_models_train_and_predict_cleanly(tmp_path: Path) -> None:
+    config = ProjectConfig()
+    trainer = ModelTrainer(config=config)
+    df = trainer.processor.load_features_data()
+
+    train_df = df[df["split"] == "train"].copy()
+    val_df = df[df["split"] == "val"].copy()
+    feature_cols = [*config.engineered_numeric_features, *config.categorical_features]
+
+    # Verify NaivePersistenceRegressor directly
+    naive = NaivePersistenceRegressor()
+    naive.fit(train_df[feature_cols], train_df[config.target_column])
+    naive_preds = naive.predict(val_df[feature_cols])
+    assert naive_preds.shape == (len(val_df),)
+    assert not np.isnan(naive_preds).any()
+
+    # Verify full benchmark writes valid comparison CSV & metrics JSON without NaN
+    csv_out = tmp_path / "baseline_comparison.csv"
+    json_out = tmp_path / "baseline_metrics.json"
+    comp_df, payload, pipelines = trainer.run_baseline_benchmark(
+        features_df=df,
+        metrics_path=json_out,
+        comparison_path=csv_out,
+    )
+
+    assert csv_out.exists()
+    assert json_out.exists()
+    assert len(comp_df) >= 3
+    assert not comp_df.isna().any().any()
+    assert payload["test_rows_locked"] == 225
+    for name, pipe in pipelines.items():
+        preds = pipe.predict(val_df[feature_cols]) if "After FE" in name or "Naive" in name else pipe.predict(
+            val_df[[*config.numeric_features, *config.categorical_features]]
+        )
+        assert preds.shape == (len(val_df),)
+        assert not np.isnan(preds).any()
+

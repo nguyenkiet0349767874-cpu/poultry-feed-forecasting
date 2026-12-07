@@ -85,6 +85,29 @@ class RegressionEvaluator:
             r2=self.compute_r2(yt, yp),
         )
 
+    def evaluate_train_val(
+        self,
+        y_train: Iterable[float],
+        y_train_pred: Iterable[float],
+        y_val: Iterable[float],
+        y_val_pred: Iterable[float],
+        model_name: str,
+    ) -> dict:
+        """Evaluate all four metrics across both train and validation splits."""
+        train_metrics = self.evaluate(y_train, y_train_pred, model_name=model_name)
+        val_metrics = self.evaluate(y_val, y_val_pred, model_name=model_name)
+        return {
+            "model_name": model_name,
+            "train_rmse": round(train_metrics.rmse, 4),
+            "train_mae": round(train_metrics.mae, 4),
+            "train_mape": round(train_metrics.mape, 4),
+            "train_r2": round(train_metrics.r2, 4),
+            "val_rmse": round(val_metrics.rmse, 4),
+            "val_mae": round(val_metrics.mae, 4),
+            "val_mape": round(val_metrics.mape, 4),
+            "val_r2": round(val_metrics.r2, 4),
+        }
+
     @staticmethod
     def compare_models(results: List[EvaluationMetrics]) -> pd.DataFrame:
         """Return a summary DataFrame of model metrics sorted by lowest RMSE."""

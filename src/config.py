@@ -15,8 +15,12 @@ class ProjectConfig:
     batch_column: str = "batch_id"
     raw_data_filename: str = "poultry_feed_raw.csv"
     clean_data_filename: str = "poultry_feed_clean.csv"
+    features_data_filename: str = "poultry_feed_features.csv"
     processed_data_filename: str = "poultry_feed_processed.csv"
     cleaning_summary_filename: str = "g2_2_cleaning_summary.json"
+    split_info_filename: str = "data_split_info.json"
+    baseline_metrics_filename: str = "g2_3_baseline_metrics.json"
+    baseline_comparison_filename: str = "g2_3_baseline_comparison.csv"
     random_state: int = 42
 
     id_columns: List[str] = field(default_factory=lambda: ["batch_id"])
@@ -30,6 +34,20 @@ class ProjectConfig:
             "temperature_c",
             "humidity_pct",
             "lighting_hours",
+        ]
+    )
+    engineered_features: List[str] = field(
+        default_factory=lambda: [
+            "thi",
+            "optimal_temp_c",
+            "temp_deviation_c",
+            "total_biomass_kg",
+            "mortality_rate_pct",
+            "month_sin",
+            "month_cos",
+            "feed_lag_1",
+            "feed_rolling_mean_3d",
+            "weight_gain_1d",
         ]
     )
 
@@ -64,6 +82,10 @@ class ProjectConfig:
         return self.data_processed_dir / self.clean_data_filename
 
     @property
+    def features_data_path(self) -> Path:
+        return self.data_processed_dir / self.features_data_filename
+
+    @property
     def processed_data_path(self) -> Path:
         return self.data_processed_dir / self.processed_data_filename
 
@@ -82,6 +104,22 @@ class ProjectConfig:
     @property
     def cleaning_summary_path(self) -> Path:
         return self.reports_dir / self.cleaning_summary_filename
+
+    @property
+    def split_info_path(self) -> Path:
+        return self.reports_dir / self.split_info_filename
+
+    @property
+    def baseline_metrics_path(self) -> Path:
+        return self.reports_dir / self.baseline_metrics_filename
+
+    @property
+    def baseline_comparison_path(self) -> Path:
+        return self.reports_dir / self.baseline_comparison_filename
+
+    @property
+    def engineered_numeric_features(self) -> List[str]:
+        return [*self.numeric_features, *self.engineered_features]
 
     @property
     def required_columns(self) -> List[str]:

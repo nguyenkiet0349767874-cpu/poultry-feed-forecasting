@@ -58,3 +58,28 @@ def test_compare_models_sorting() -> None:
 
     df = evaluator.compare_models([m1, m2])
     assert list(df["model_name"]) == ["better", "worse"]
+
+
+def test_evaluate_train_val_exact_metrics() -> None:
+    evaluator = RegressionEvaluator()
+    y_train = np.array([50.0, 100.0, 150.0])
+    y_train_pred = np.array([55.0, 95.0, 150.0])
+    y_val = np.array([100.0, 200.0])
+    y_val_pred = np.array([110.0, 180.0])
+
+    row = evaluator.evaluate_train_val(
+        y_train=y_train,
+        y_train_pred=y_train_pred,
+        y_val=y_val,
+        y_val_pred=y_val_pred,
+        model_name="ridge_test",
+    )
+
+    assert row["model_name"] == "ridge_test"
+    # Train: errors +5, -5, 0 -> MAE = 10/3, RMSE = sqrt(50/3)
+    assert row["train_mae"] == pytest.approx(10.0 / 3.0, abs=1e-4)
+    assert row["train_rmse"] == pytest.approx(np.sqrt(50.0 / 3.0), abs=1e-4)
+    assert row["val_mae"] == pytest.approx(15.0)
+    assert row["val_rmse"] == pytest.approx(np.sqrt(250.0), abs=1e-4)
+    assert row["val_mape"] == pytest.approx(10.0)
+    assert row["val_r2"] == pytest.approx(0.9)

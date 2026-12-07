@@ -28,9 +28,8 @@ class FeedDataProcessor:
     def __init__(self, config: Optional[ProjectConfig] = None) -> None:
         self.config = config or ProjectConfig()
 
-    def load_raw_data(self, file_path: Optional[Path] = None) -> pd.DataFrame:
-        """Load raw dataset from CSV or Parquet (defaults to configured raw_data_path)."""
-        path = Path(file_path) if file_path is not None else self.config.raw_data_path
+    def _load_dataset(self, path: Path) -> pd.DataFrame:
+        """Load dataset from CSV or Parquet with parsed date column."""
         if not path.exists():
             raise FileNotFoundError(f"Dataset not found: {path}")
 
@@ -40,6 +39,21 @@ class FeedDataProcessor:
         if suffix == ".parquet":
             return pd.read_parquet(path)
         raise ValueError(f"Unsupported file format: {suffix}")
+
+    def load_raw_data(self, file_path: Optional[Path] = None) -> pd.DataFrame:
+        """Load raw dataset from CSV or Parquet (defaults to configured raw_data_path)."""
+        path = Path(file_path) if file_path is not None else self.config.raw_data_path
+        return self._load_dataset(path)
+
+    def load_clean_data(self, file_path: Optional[Path] = None) -> pd.DataFrame:
+        """Load cleaned dataset from CSV or Parquet (defaults to configured clean_data_path)."""
+        path = Path(file_path) if file_path is not None else self.config.clean_data_path
+        return self._load_dataset(path)
+
+    def load_features_data(self, file_path: Optional[Path] = None) -> pd.DataFrame:
+        """Load engineered features dataset (defaults to configured features_data_path)."""
+        path = Path(file_path) if file_path is not None else self.config.features_data_path
+        return self._load_dataset(path)
 
     def validate_schema(self, df: pd.DataFrame) -> None:
         """Verify that required input and target columns exist in the dataframe."""
@@ -277,13 +291,161 @@ class FeedDataProcessor:
         return cleaned_df, summary
 
     def engineer_features(self, df: pd.DataFrame) -> pd.DataFrame:
-        """Create domain features such as Temperature-Humidity Index (THI)."""
-        featured = df.copy()
-        if {"temperature_c", "humidity_pct"}.issubset(featured.columns):
-            temp = featured["temperature_c"]
-            rh = featured["humidity_pct"] / 100.0
-            featured["thi"] = 0.8 * temp + rh * (temp - 14.4) + 46.4
+        """Create biological, environmental, and leakage-free time-series features.
+
+        Time-series features (`feed_lag_1`, `feed_rolling_mean_3d`, `weight_gain_1d`)
+        are computed strictly within each `batch_id` sorted by `age_days`. On Day 1
+        (`age_days == 1`) where prior history does not exist, missing lag/diff values
+        are initialized to 0.0 (never `bfill()`) to prevent any future target leakage.
+        """
+        batch_col = self.config.batch_column
+        date_col = self.config.date_column
+        target_col = self.config.target_column
+
+        sort_cols = [c for c in (batch_col, "age_days", date_col) if c in df.columns]
+        featured = df.sort_values(by=sort_cols).reset_index(drop=True).copy()
+
+        # 1. Environmental & heat-stress features
+        temp = featured["temperature_c"]
+        rh = featured["humidity_pct"] / 100.0
+        featured["thi"] = (0.8 * temp + rh * (temp - 14.4) + 46.4).round(2)
+
+        age = featured["age_days"].to_numpy(dtype=float)
+        # Recommended comfort temperature drops linearly from 32.0 C (day 1) to 21.0 C (day 28+)
+        featured["optimal_temp_c"] = np.round(
+            np.where(age >= 28.0, 21.0, 32.0 - (32.0 - 21.0) * (age - 1.0) / 27.0),
+            2,
+        )
+        featured["temp_deviation_c"] = (featured["temperature_c"] - featured["optimal_temp_c"]).round(2)
+
+        # 2. Biological & cyclical calendar features
+        featured["total_biomass_kg"] = (
+            featured["flock_size"] * featured["avg_weight_g"] / 1000.0
+        ).round(2)
+        daily_starting_birds = np.maximum(featured["flock_size"] + featured["mortality_count"], 1)
+        featured["mortality_rate_pct"] = (
+            (featured["mortality_count"] / daily_starting_birds) * 100.0
+        ).round(4)
+
+        months = pd.to_datetime(featured[date_col]).dt.month
+        featured["month_sin"] = np.round(np.sin(2.0 * np.pi * months / 12.0), 4)
+        featured["month_cos"] = np.round(np.cos(2.0 * np.pi * months / 12.0), 4)
+
+        # 3. Leakage-free lag & rolling features per batch (Day 1 initialized to 0.0)
+        if batch_col in featured.columns:
+            grouped_target = featured.groupby(batch_col, group_keys=False)[target_col]
+            grouped_weight = featured.groupby(batch_col, group_keys=False)["avg_weight_g"]
+            featured["feed_lag_1"] = grouped_target.shift(1).fillna(0.0).round(2)
+            featured["feed_rolling_mean_3d"] = (
+                grouped_target.transform(lambda s: s.shift(1).rolling(window=3, min_periods=1).mean())
+                .fillna(0.0)
+                .round(2)
+            )
+            featured["weight_gain_1d"] = grouped_weight.diff().fillna(0.0).round(2)
+        else:
+            featured["feed_lag_1"] = featured[target_col].shift(1).fillna(0.0).round(2)
+            featured["feed_rolling_mean_3d"] = (
+                featured[target_col].shift(1).rolling(window=3, min_periods=1).mean().fillna(0.0).round(2)
+            )
+            featured["weight_gain_1d"] = featured["avg_weight_g"].diff().fillna(0.0).round(2)
+
         return featured
+
+    def split_batches_chronological(
+        self,
+        df: pd.DataFrame,
+        train_ratio: float = 0.6,
+        val_ratio: float = 0.2,
+    ) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, Dict[str, Any]]:
+        """Split batches chronologically by start date into train, validation, and test sets."""
+        batch_col = self.config.batch_column
+        date_col = self.config.date_column
+
+        if train_ratio <= 0 or val_ratio <= 0 or train_ratio + val_ratio >= 1.0:
+            raise ValueError("train_ratio and val_ratio must be positive with sum < 1.0.")
+
+        batch_timeline = (
+            df.groupby(batch_col, as_index=False)
+            .agg(start_date=(date_col, "min"), end_date=(date_col, "max"))
+            .sort_values(by=["start_date", batch_col])
+            .reset_index(drop=True)
+        )
+        n_batches = len(batch_timeline)
+        if n_batches < 3:
+            raise ValueError("At least 3 batches are required for train/val/test split.")
+
+        n_train = max(1, int(round(n_batches * train_ratio)))
+        n_val = max(1, int(round(n_batches * val_ratio)))
+        if n_train + n_val >= n_batches:
+            n_val = max(1, n_batches - n_train - 1)
+
+        train_batches = batch_timeline.iloc[:n_train][batch_col].tolist()
+        val_batches = batch_timeline.iloc[n_train : n_train + n_val][batch_col].tolist()
+        test_batches = batch_timeline.iloc[n_train + n_val :][batch_col].tolist()
+
+        train_df = df[df[batch_col].isin(train_batches)].copy()
+        val_df = df[df[batch_col].isin(val_batches)].copy()
+        test_df = df[df[batch_col].isin(test_batches)].copy()
+
+        def _split_summary(sub_df: pd.DataFrame, batch_list: list[str]) -> Dict[str, Any]:
+            return {
+                "num_batches": len(batch_list),
+                "num_rows": int(len(sub_df)),
+                "batches": batch_list,
+                "start_date": str(pd.to_datetime(sub_df[date_col]).min().date()),
+                "end_date": str(pd.to_datetime(sub_df[date_col]).max().date()),
+            }
+
+        split_info: Dict[str, Any] = {
+            "strategy": "chronological_batch_split",
+            "total_batches": n_batches,
+            "total_rows": int(len(df)),
+            "train": _split_summary(train_df, train_batches),
+            "val": _split_summary(val_df, val_batches),
+            "test": _split_summary(test_df, test_batches),
+        }
+        return train_df, val_df, test_df, split_info
+
+    def run_feature_engineering_pipeline(
+        self,
+        input_path: Optional[Path] = None,
+        output_path: Optional[Path] = None,
+        split_info_path: Optional[Path] = None,
+    ) -> Tuple[pd.DataFrame, Dict[str, Any]]:
+        """Execute G2.3 feature engineering and chronological batch split, saving CSV + JSON."""
+        clean_df = self.load_clean_data(input_path)
+        self.validate_schema(clean_df)
+
+        featured_df = self.engineer_features(clean_df)
+        train_df, val_df, test_df, split_info = self.split_batches_chronological(featured_df)
+
+        split_map = {}
+        for batch_id in split_info["train"]["batches"]:
+            split_map[batch_id] = "train"
+        for batch_id in split_info["val"]["batches"]:
+            split_map[batch_id] = "val"
+        for batch_id in split_info["test"]["batches"]:
+            split_map[batch_id] = "test"
+        featured_df["split"] = featured_df[self.config.batch_column].map(split_map)
+
+        order_cols = [
+            c for c in (self.config.date_column, "barn_id", self.config.batch_column) if c in featured_df.columns
+        ]
+        if order_cols:
+            featured_df = featured_df.sort_values(by=order_cols).reset_index(drop=True)
+
+        target_output = Path(output_path) if output_path is not None else self.config.features_data_path
+        target_output.parent.mkdir(parents=True, exist_ok=True)
+        featured_df.to_csv(target_output, index=False)
+
+        target_split_info = (
+            Path(split_info_path) if split_info_path is not None else self.config.split_info_path
+        )
+        target_split_info.parent.mkdir(parents=True, exist_ok=True)
+        with open(target_split_info, "w", encoding="utf-8") as f:
+            json.dump(split_info, f, indent=2, ensure_ascii=False)
+
+        return featured_df, split_info
 
     @staticmethod
     def split_chronological(
@@ -305,6 +467,10 @@ class FeedDataProcessor:
 if __name__ == "__main__":
     processor = FeedDataProcessor()
     clean_df, report = processor.run_cleaning_pipeline()
+    featured_df, split_info = processor.run_feature_engineering_pipeline()
     print(f"Clean dataset saved to: {report['output_path']} (shape={clean_df.shape})")
-    print(f"Total outliers masked: {report['total_outliers_detected']}")
-    print(f"Remaining missing values: {sum(report['missing_after_per_column'].values())}")
+    print(f"Features dataset saved to: {processor.config.features_data_path} (shape={featured_df.shape})")
+    print(
+        f"Split counts -> train: {split_info['train']['num_rows']}, "
+        f"val: {split_info['val']['num_rows']}, test: {split_info['test']['num_rows']}"
+    )

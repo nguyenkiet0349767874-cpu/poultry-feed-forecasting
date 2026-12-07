@@ -10,6 +10,7 @@ _EXPORTS = {
     "EvaluationMetrics": ("src.evaluator", "EvaluationMetrics"),
     "RegressionEvaluator": ("src.evaluator", "RegressionEvaluator"),
     "ModelTrainer": ("src.model_trainer", "ModelTrainer"),
+    "NaivePersistenceRegressor": ("src.model_trainer", "NaivePersistenceRegressor"),
     "FeedPredictor": ("src.predictor", "FeedPredictor"),
 }
 
