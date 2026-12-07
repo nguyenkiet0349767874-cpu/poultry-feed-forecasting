@@ -319,24 +319,38 @@ class FeedDataProcessor:
 
         return cleaned_df, summary
 
-    def engineer_features(self, df: pd.DataFrame) -> pd.DataFrame:
+    def engineer_features(
+        self,
+        df: pd.DataFrame,
+        preserve_existing_lags: bool = False,
+    ) -> pd.DataFrame:
         """Create biological, environmental, and leakage-free time-series features.
 
         Time-series features (`feed_lag_1`, `feed_rolling_mean_3d`, `weight_gain_1d`)
         are computed strictly within each `batch_id` sorted by `age_days`. On Day 1
         (`age_days == 1`) where prior history does not exist, missing lag/diff values
         are initialized to 0.0 (never `bfill()`) to prevent any future target leakage.
+
+        Args:
+            df: Input dataframe containing cleaned base columns.
+            preserve_existing_lags: When True (serving/inference mode), preserve
+                already supplied `feed_lag_1`, `feed_rolling_mean_3d`, or
+                `weight_gain_1d` columns and support `prev_avg_weight_g` for single-day
+                inference without requiring `feed_consumption_kg`.
         """
         batch_col = self.config.batch_column
         date_col = self.config.date_column
         target_col = self.config.target_column
 
         sort_cols = [c for c in (batch_col, "age_days", date_col) if c in df.columns]
-        featured = df.sort_values(by=sort_cols).reset_index(drop=True).copy()
+        if sort_cols and not (preserve_existing_lags and len(df) == 1):
+            featured = df.sort_values(by=sort_cols).reset_index(drop=True).copy()
+        else:
+            featured = df.copy().reset_index(drop=True)
 
-        # 1. Environmental & heat-stress features
-        temp = featured["temperature_c"]
-        rh = featured["humidity_pct"] / 100.0
+        # 1. Environmental & heat-stress features (identical in training and serving)
+        temp = featured["temperature_c"].astype(float)
+        rh = featured["humidity_pct"].astype(float) / 100.0
         featured["thi"] = (0.8 * temp + rh * (temp - 14.4) + 46.4).round(2)
 
         age = featured["age_days"].to_numpy(dtype=float)
@@ -345,15 +359,18 @@ class FeedDataProcessor:
             np.where(age >= 28.0, 21.0, 32.0 - (32.0 - 21.0) * (age - 1.0) / 27.0),
             2,
         )
-        featured["temp_deviation_c"] = (featured["temperature_c"] - featured["optimal_temp_c"]).round(2)
+        featured["temp_deviation_c"] = (temp - featured["optimal_temp_c"]).round(2)
 
         # 2. Biological & cyclical calendar features
         featured["total_biomass_kg"] = (
-            featured["flock_size"] * featured["avg_weight_g"] / 1000.0
+            featured["flock_size"].astype(float) * featured["avg_weight_g"].astype(float) / 1000.0
         ).round(2)
-        daily_starting_birds = np.maximum(featured["flock_size"] + featured["mortality_count"], 1)
+        daily_starting_birds = np.maximum(
+            featured["flock_size"].astype(float) + featured["mortality_count"].astype(float),
+            1.0,
+        )
         featured["mortality_rate_pct"] = (
-            (featured["mortality_count"] / daily_starting_birds) * 100.0
+            (featured["mortality_count"].astype(float) / daily_starting_birds) * 100.0
         ).round(4)
 
         months = pd.to_datetime(featured[date_col]).dt.month
@@ -361,22 +378,45 @@ class FeedDataProcessor:
         featured["month_cos"] = np.round(np.cos(2.0 * np.pi * months / 12.0), 4)
 
         # 3. Leakage-free lag & rolling features per batch (Day 1 initialized to 0.0)
-        if batch_col in featured.columns:
-            grouped_target = featured.groupby(batch_col, group_keys=False)[target_col]
-            grouped_weight = featured.groupby(batch_col, group_keys=False)["avg_weight_g"]
-            featured["feed_lag_1"] = grouped_target.shift(1).fillna(0.0).round(2)
-            featured["feed_rolling_mean_3d"] = (
-                grouped_target.transform(lambda s: s.shift(1).rolling(window=3, min_periods=1).mean())
-                .fillna(0.0)
-                .round(2)
-            )
-            featured["weight_gain_1d"] = grouped_weight.diff().fillna(0.0).round(2)
+        has_batch = batch_col in featured.columns
+
+        if not (preserve_existing_lags and "weight_gain_1d" in featured.columns):
+            if preserve_existing_lags and "prev_avg_weight_g" in featured.columns:
+                raw_gain = featured["avg_weight_g"].astype(float) - featured["prev_avg_weight_g"].astype(float)
+                featured["weight_gain_1d"] = np.where(age <= 1.0, 0.0, raw_gain).round(2)
+            elif has_batch:
+                featured["weight_gain_1d"] = (
+                    featured.groupby(batch_col, group_keys=False)["avg_weight_g"].diff().fillna(0.0).round(2)
+                )
+            else:
+                featured["weight_gain_1d"] = featured["avg_weight_g"].diff().fillna(0.0).round(2)
+
+        need_lag_1 = not (preserve_existing_lags and "feed_lag_1" in featured.columns)
+        need_roll_3 = not (preserve_existing_lags and "feed_rolling_mean_3d" in featured.columns)
+
+        if target_col in featured.columns and (need_lag_1 or need_roll_3):
+            if has_batch:
+                grouped_target = featured.groupby(batch_col, group_keys=False)[target_col]
+                if need_lag_1:
+                    featured["feed_lag_1"] = grouped_target.shift(1).fillna(0.0).round(2)
+                if need_roll_3:
+                    featured["feed_rolling_mean_3d"] = (
+                        grouped_target.transform(lambda s: s.shift(1).rolling(window=3, min_periods=1).mean())
+                        .fillna(0.0)
+                        .round(2)
+                    )
+            else:
+                if need_lag_1:
+                    featured["feed_lag_1"] = featured[target_col].shift(1).fillna(0.0).round(2)
+                if need_roll_3:
+                    featured["feed_rolling_mean_3d"] = (
+                        featured[target_col].shift(1).rolling(window=3, min_periods=1).mean().fillna(0.0).round(2)
+                    )
         else:
-            featured["feed_lag_1"] = featured[target_col].shift(1).fillna(0.0).round(2)
-            featured["feed_rolling_mean_3d"] = (
-                featured[target_col].shift(1).rolling(window=3, min_periods=1).mean().fillna(0.0).round(2)
-            )
-            featured["weight_gain_1d"] = featured["avg_weight_g"].diff().fillna(0.0).round(2)
+            if need_lag_1:
+                featured["feed_lag_1"] = 0.0
+            if need_roll_3:
+                featured["feed_rolling_mean_3d"] = featured["feed_lag_1"].astype(float).round(2)
 
         return featured
 
