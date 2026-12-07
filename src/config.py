@@ -24,6 +24,10 @@ class ProjectConfig:
     g3_1_comparison_csv_filename: str = "g3_1_model_comparison.csv"
     g3_1_comparison_json_filename: str = "g3_1_model_comparison.json"
     g3_1_best_candidate_filename: str = "g3_1_best_candidate.joblib"
+    g3_2_comparison_csv_filename: str = "g3_2_tuning_comparison.csv"
+    g3_2_comparison_json_filename: str = "g3_2_tuning_comparison.json"
+    best_model_filename: str = "best_feed_model.joblib"
+    model_metadata_filename: str = "model_metadata.json"
     random_state: int = 42
 
     id_columns: List[str] = field(default_factory=lambda: ["batch_id"])
@@ -68,6 +72,16 @@ class ProjectConfig:
         }
     )
 
+    # Poultry Temperature-Humidity Index (THI) heat-stress alert thresholds
+    thi_thresholds: Dict[str, float] = field(
+        default_factory=lambda: {
+            "normal_max": 72.0,
+            "alert_max": 78.0,
+            "danger_max": 84.0,
+            "emergency_min": 84.0,
+        }
+    )
+
     @property
     def data_raw_dir(self) -> Path:
         return self.root_dir / "data" / "raw"
@@ -105,6 +119,14 @@ class ProjectConfig:
         return self.models_dir / self.g3_1_best_candidate_filename
 
     @property
+    def best_model_path(self) -> Path:
+        return self.models_dir / self.best_model_filename
+
+    @property
+    def model_metadata_path(self) -> Path:
+        return self.models_dir / self.model_metadata_filename
+
+    @property
     def reports_dir(self) -> Path:
         return self.root_dir / "reports"
 
@@ -135,6 +157,14 @@ class ProjectConfig:
     @property
     def g3_1_comparison_json_path(self) -> Path:
         return self.reports_dir / self.g3_1_comparison_json_filename
+
+    @property
+    def g3_2_comparison_csv_path(self) -> Path:
+        return self.reports_dir / self.g3_2_comparison_csv_filename
+
+    @property
+    def g3_2_comparison_json_path(self) -> Path:
+        return self.reports_dir / self.g3_2_comparison_json_filename
 
     @property
     def engineered_numeric_features(self) -> List[str]:

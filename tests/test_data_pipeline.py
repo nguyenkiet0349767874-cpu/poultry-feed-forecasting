@@ -286,3 +286,58 @@ def test_g3_1_model_comparison_and_joblib_fidelity(tmp_path: Path) -> None:
     assert np.allclose(best_mem, best_reloaded.predict(val_df[feature_cols]), atol=1e-12)
 
 
+def test_g3_2_best_model_metadata_and_improvement() -> None:
+    config = ProjectConfig()
+    trainer = ModelTrainer(config=config)
+
+    assert config.best_model_path.exists()
+    assert config.model_metadata_path.exists()
+    assert config.g3_2_comparison_csv_path.exists()
+    assert config.g3_2_comparison_json_path.exists()
+
+    with open(config.model_metadata_path, encoding="utf-8") as f:
+        metadata = json.load(f)
+    with open(config.g3_2_comparison_json_path, encoding="utf-8") as f:
+        tuning_report = json.load(f)
+
+    for required_key in ("best_model_name", "feature_columns", "best_params", "metrics", "thi_thresholds"):
+        assert required_key in metadata
+
+    _, val_df, _ = trainer.processor.load_train_val_splits()
+    feature_cols = metadata["feature_columns"]
+    best_model = joblib.load(config.best_model_path)
+    preds = best_model.predict(val_df[feature_cols])
+
+    assert preds.shape == (len(val_df),)
+    assert not np.isnan(preds).any()
+    assert (preds > 0.0).all()
+
+    val_metrics = trainer.evaluator.evaluate(val_df[config.target_column], preds, model_name=metadata["best_model_name"])
+    assert val_metrics.rmse == pytest.approx(metadata["metrics"]["val_rmse"], abs=1e-3)
+
+    # Every tuned model improved 5-fold GroupKFold CV RMSE vs its G3.1 default
+    for rec in tuning_report["tuned_summary"]:
+        assert rec["cv_rmse"] < rec["default_cv_rmse"]
+
+    # Selected best model strictly improves Val RMSE, CV RMSE, and reduces Overfit Gap vs G3.1 default
+    best_rec = next(
+        rec for rec in tuning_report["tuned_summary"] if rec["model_name"] == metadata["best_model_name"]
+    )
+    assert best_rec["val_rmse"] < best_rec["default_val_rmse"]
+    assert best_rec["overfit_gap_rmse"] < best_rec["default_overfit_gap_rmse"]
+
+
+def test_group_kfold_cv_and_optuna_smoke() -> None:
+    config = ProjectConfig()
+    trainer = ModelTrainer(config=config)
+    train_df, _, _ = trainer.processor.load_train_val_splits()
+
+    cv_rmse = trainer.cross_validate_group_kfold("ridge", {"alpha": 1.0}, train_df, n_splits=5)
+    assert np.isfinite(cv_rmse) and cv_rmse > 0.0
+
+    best_params, best_cv, _ = trainer.tune_model("ridge", train_df, n_trials=3, n_splits=5)
+    assert "alpha" in best_params
+    assert np.isfinite(best_cv) and best_cv > 0.0
+
+
+
