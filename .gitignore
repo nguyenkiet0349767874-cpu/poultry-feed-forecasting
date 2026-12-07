@@ -54,6 +54,9 @@ catboost_info/
 logs/
 *.log
 
+# Submission archive packages (regenerated via scripts/package_submission.py)
+submission/
+
 # IDE & OS files
 .vscode/
 .idea/

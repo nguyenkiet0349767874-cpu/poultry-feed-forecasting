@@ -56,8 +56,14 @@ Doancoso2_hethongdubaoluongthucan/
 │   ├── processed/                        # Dữ liệu sạch (poultry_feed_clean.csv) & đặc trưng (poultry_feed_features.csv)
 │   └── sample_demo_upload.csv            # Tệp CSV mẫu 45 ngày sẵn sàng upload khi demo Tab 2
 ├── docs/
+│   ├── Bao_Cao_Do_An_Co_So_2_v1.docx     # Báo cáo Đồ án Cơ sở 2 chuẩn nộp Word A4 (21 bảng, 17 hình)
+│   ├── Bao_Cao_Do_An_Co_So_2_v1.md       # Bản thảo Markdown nguồn của Báo cáo Đồ án Cơ sở 2
+│   ├── Slide_Bao_Ve_Do_An_Co_So_2.pptx   # Bộ 15 Slide thuyết trình bảo vệ (16:9 + Presenter Notes)
+│   ├── Slide_Thuyet_Trinh_Outline.md     # Dàn ý & lời thoại thuyết trình bảo vệ (10–12 phút)
 │   ├── G1.2_algorithm_overview.md        # Tổng quan bài toán, so sánh thuật toán & công thức đánh giá
-│   └── G4.3_video_demo_script.md         # Kịch bản & lời thoại quay Video Demo (3–5 phút)
+│   ├── G4.3_video_demo_script.md         # Kịch bản & lời thoại quay Video Demo (3–5 phút)
+│   ├── G5.3_defense_qa_prep.md           # Bộ 15 câu hỏi phản biện chuyên sâu & trả lời mẫu (Q&A)
+│   └── G5.3_submission_checklist.md      # Bảng kiểm gói nộp đồ án & chuẩn bị sáng hôm bảo vệ
 ├── models/
 │   ├── best_feed_model.joblib            # Pipeline tốt nhất (Random Forest Optuna Tuned)
 │   ├── model_metadata.json               # Siêu tham số, 19 đặc trưng, chỉ số & ngưỡng THI
@@ -73,7 +79,7 @@ Doancoso2_hethongdubaoluongthucan/
 │   ├── 06_test_evaluation.ipynb               # G4.1: Đánh giá chính thức tập Test độc lập
 │   └── 07_shap_error_analysis.ipynb           # G4.2: Giải thích SHAP & phân tích lỗi dự báo
 ├── reports/
-│   ├── figures/                          # 16 biểu đồ chất lượng cao (300 dpi) cho báo cáo
+│   ├── figures/                          # 17 hình 300 dpi (16 biểu đồ + 1 sơ đồ kiến trúc OOP)
 │   ├── data_split_info.json              # Phân chia cố định Train/Val/Test theo batch_id
 │   ├── g2_2_cleaning_summary.json        # Báo cáo làm sạch dữ liệu
 │   ├── g2_3_baseline_comparison.csv      # Bảng đối chiếu Baseline Trước/Sau FE
@@ -86,6 +92,12 @@ Doancoso2_hethongdubaoluongthucan/
 │   ├── g4_2_top_errors.csv               # Top 10 sai số tuyệt đối (kg) & Top 10 theo (%)
 │   ├── g4_2_analysis_summary.json        # Tóm tắt nguyên nhân lỗi & đề xuất cải tiến
 │   └── g4_2_test_execution_log.txt       # Log kiểm thử tự động pytest (33/33 pass)
+├── scripts/                              # Công cụ xuất báo cáo, slide, kiểm chứng & đóng gói nộp bài
+│   ├── generate_architecture_diagram.py  # Vẽ sơ đồ kiến trúc OOP & Pipeline 300 dpi
+│   ├── export_report_docx.py             # Xuất Báo cáo Word A4 chuẩn đại học (.docx)
+│   ├── export_defense_slides.py          # Xuất bộ 15 Slide bảo vệ (.pptx) & dàn ý thuyết trình
+│   ├── verify_deliverables.py            # Kiểm chứng tự động chất lượng .docx & .pptx
+│   └── package_submission.py             # Đóng gói tự động file ZIP chuẩn nộp đồ án
 ├── src/                                  # Mã nguồn Python hướng đối tượng (OOP)
 │   ├── __init__.py
 │   ├── config.py                         # ProjectConfig: đường dẫn, đặc trưng, ngưỡng vật lý & THI
@@ -191,7 +203,30 @@ streamlit run app/streamlit_app.py
 
 Log thực thi mới nhất (`33/33 passed`) được lưu tại [`reports/g4_2_test_execution_log.txt`](reports/g4_2_test_execution_log.txt).
 
-### Tài liệu tham khảo kèm theo
-- Lý thuyết bài toán, thuật toán và chỉ số hồi quy: [`docs/G1.2_algorithm_overview.md`](docs/G1.2_algorithm_overview.md)
-- Kịch bản & lời thoại quay Video Demo (3–5 phút): [`docs/G4.3_video_demo_script.md`](docs/G4.3_video_demo_script.md)
-- Tệp dữ liệu mẫu để upload thử Tab 2: [`data/sample_demo_upload.csv`](data/sample_demo_upload.csv)
+---
+
+## 6. Danh mục sản phẩm bàn giao cuối cùng & Đóng gói nộp bài (G5.1 – G5.3)
+
+| Hạng mục bàn giao | Đường dẫn tệp | Mô tả ngắn gọn |
+| :--- | :--- | :--- |
+| **Báo cáo Word chuẩn A4** | [`docs/Bao_Cao_Do_An_Co_So_2_v1.docx`](docs/Bao_Cao_Do_An_Co_So_2_v1.docx) | Khổ A4, Times New Roman 13pt, Mục lục tự động TOC, 21 bảng, 17 hình 300 dpi |
+| **Slide bảo vệ (15 slide)** | [`docs/Slide_Bao_Ve_Do_An_Co_So_2.pptx`](docs/Slide_Bao_Ve_Do_An_Co_So_2.pptx) | Tỷ lệ 16:9, bảng màu học thuật, tích hợp đầy đủ Presenter Notes 10–12 phút |
+| **Dàn ý thuyết trình** | [`docs/Slide_Thuyet_Trinh_Outline.md`](docs/Slide_Thuyet_Trinh_Outline.md) | Phân bổ thời lượng & toàn văn lời thoại cho cả 15 slide bảo vệ |
+| **Kịch bản quay Video Demo** | [`docs/G4.3_video_demo_script.md`](docs/G4.3_video_demo_script.md) | Kịch bản trình diễn 3 Tab Streamlit & chạy kiểm thử trong 3–5 phút |
+| **Ngân hàng Q&A bảo vệ** | [`docs/G5.3_defense_qa_prep.md`](docs/G5.3_defense_qa_prep.md) | 15 câu hỏi phản biện chuyên sâu từ Hội đồng kèm trả lời theo số liệu thực |
+| **Checklist nộp & bảo vệ** | [`docs/G5.3_submission_checklist.md`](docs/G5.3_submission_checklist.md) | Bảng kiểm đầy đủ trước hạn nộp `15/01/2027` và lịch trình sáng hôm bảo vệ |
+| **Gói nộp nén hoàn chỉnh** | `submission/DACS2_234795_NguyenTuanKiet_Final.zip` | Xuất tự động gồm mã nguồn, dữ liệu, mô hình, báo cáo, slide (loại trừ `.venv`/cache) |
+
+### Lệnh tái tạo báo cáo, slide, kiểm chứng và đóng gói nộp bài
+
+```powershell
+# 1. Xuất lại Báo cáo Word (.docx) và bộ 15 Slide (.pptx) sau khi chỉnh sửa nội dung
+.\.venv\Scripts\python.exe scripts\export_report_docx.py
+.\.venv\Scripts\python.exe scripts\export_defense_slides.py
+
+# 2. Kiểm chứng tự động chất lượng báo cáo & slide
+.\.venv\Scripts\python.exe scripts\verify_deliverables.py
+
+# 3. Đóng gói lại gói nộp ZIP mới nhất (tự động bao gồm bản sửa mới hoặc PDF/Video nếu thêm vào docs/)
+.\.venv\Scripts\python.exe scripts\package_submission.py
+```
