@@ -26,6 +26,9 @@ class ProjectConfig:
     g3_1_best_candidate_filename: str = "g3_1_best_candidate.joblib"
     g3_2_comparison_csv_filename: str = "g3_2_tuning_comparison.csv"
     g3_2_comparison_json_filename: str = "g3_2_tuning_comparison.json"
+    g4_1_evaluation_json_filename: str = "g4_1_test_evaluation.json"
+    g4_1_comparison_csv_filename: str = "g4_1_test_comparison.csv"
+    g4_1_predictions_csv_filename: str = "g4_1_test_predictions.csv"
     best_model_filename: str = "best_feed_model.joblib"
     model_metadata_filename: str = "model_metadata.json"
     random_state: int = 42
@@ -165,6 +168,18 @@ class ProjectConfig:
     @property
     def g3_2_comparison_json_path(self) -> Path:
         return self.reports_dir / self.g3_2_comparison_json_filename
+
+    @property
+    def g4_1_evaluation_json_path(self) -> Path:
+        return self.reports_dir / self.g4_1_evaluation_json_filename
+
+    @property
+    def g4_1_comparison_csv_path(self) -> Path:
+        return self.reports_dir / self.g4_1_comparison_csv_filename
+
+    @property
+    def g4_1_predictions_csv_path(self) -> Path:
+        return self.reports_dir / self.g4_1_predictions_csv_filename
 
     @property
     def engineered_numeric_features(self) -> List[str]:

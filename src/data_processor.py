@@ -55,12 +55,12 @@ class FeedDataProcessor:
         path = Path(file_path) if file_path is not None else self.config.features_data_path
         return self._load_dataset(path)
 
-    def load_train_val_splits(
+    def _load_split_context(
         self,
         features_path: Optional[Path] = None,
         split_info_path: Optional[Path] = None,
-    ) -> Tuple[pd.DataFrame, pd.DataFrame, Dict[str, Any]]:
-        """Load strictly the Train and Validation splits defined in data_split_info.json."""
+    ) -> Tuple[pd.DataFrame, Dict[str, Any], set[str], set[str], set[str]]:
+        """Load engineered features and validate disjoint Train/Val/Test batch sets."""
         df = self.load_features_data(features_path)
         info_path = Path(split_info_path) if split_info_path is not None else self.config.split_info_path
         if not info_path.exists():
@@ -69,20 +69,52 @@ class FeedDataProcessor:
         with open(info_path, encoding="utf-8") as f:
             split_info: Dict[str, Any] = json.load(f)
 
-        batch_col = self.config.batch_column
         train_batches = set(split_info["train"]["batches"])
         val_batches = set(split_info["val"]["batches"])
         test_batches = set(split_info["test"]["batches"])
 
-        if not train_batches.isdisjoint(val_batches) or not train_batches.isdisjoint(test_batches) or not val_batches.isdisjoint(test_batches):
+        if (
+            not train_batches.isdisjoint(val_batches)
+            or not train_batches.isdisjoint(test_batches)
+            or not val_batches.isdisjoint(test_batches)
+        ):
             raise ValueError("Train, validation, and test batches must be strictly disjoint.")
 
+        return df, split_info, train_batches, val_batches, test_batches
+
+    def load_train_val_splits(
+        self,
+        features_path: Optional[Path] = None,
+        split_info_path: Optional[Path] = None,
+    ) -> Tuple[pd.DataFrame, pd.DataFrame, Dict[str, Any]]:
+        """Load strictly the Train and Validation splits defined in data_split_info.json."""
+        df, split_info, train_batches, val_batches, _ = self._load_split_context(
+            features_path=features_path,
+            split_info_path=split_info_path,
+        )
+        batch_col = self.config.batch_column
         train_df = df[df[batch_col].isin(train_batches)].copy().reset_index(drop=True)
         val_df = df[df[batch_col].isin(val_batches)].copy().reset_index(drop=True)
         if train_df.empty or val_df.empty:
             raise ValueError("Loaded train and validation splits must not be empty.")
-
         return train_df, val_df, split_info
+
+    def load_test_split(
+        self,
+        features_path: Optional[Path] = None,
+        split_info_path: Optional[Path] = None,
+    ) -> Tuple[pd.DataFrame, Dict[str, Any]]:
+        """Unlock and load the held-out Test split defined in data_split_info.json (G4.1+)."""
+        df, split_info, _, _, test_batches = self._load_split_context(
+            features_path=features_path,
+            split_info_path=split_info_path,
+        )
+        batch_col = self.config.batch_column
+        sort_cols = [c for c in (batch_col, "age_days", self.config.date_column) if c in df.columns]
+        test_df = df[df[batch_col].isin(test_batches)].sort_values(by=sort_cols).copy().reset_index(drop=True)
+        if test_df.empty:
+            raise ValueError("Loaded test split must not be empty.")
+        return test_df, split_info
 
     def validate_schema(self, df: pd.DataFrame) -> None:
         """Verify that required input and target columns exist in the dataframe."""

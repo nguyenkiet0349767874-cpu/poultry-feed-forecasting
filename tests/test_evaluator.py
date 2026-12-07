@@ -1,9 +1,13 @@
 """Unit tests for configuration and regression evaluation metrics."""
 
+import json
+
 import numpy as np
+import pandas as pd
 import pytest
 
 from src.config import ProjectConfig
+from src.data_processor import FeedDataProcessor
 from src.evaluator import RegressionEvaluator
 
 
@@ -83,3 +87,44 @@ def test_evaluate_train_val_exact_metrics() -> None:
     assert row["val_rmse"] == pytest.approx(np.sqrt(250.0), abs=1e-4)
     assert row["val_mape"] == pytest.approx(10.0)
     assert row["val_r2"] == pytest.approx(0.9)
+
+
+def test_g4_1_test_split_integrity_and_reports() -> None:
+    config = ProjectConfig()
+    processor = FeedDataProcessor(config=config)
+
+    train_df, val_df, split_info = processor.load_train_val_splits()
+    test_df, _ = processor.load_test_split()
+
+    expected_test_batches = {"BATCH_021", "BATCH_022", "BATCH_023", "BATCH_024", "BATCH_025"}
+    actual_test_batches = set(test_df["batch_id"].unique())
+    assert len(test_df) == 225
+    assert actual_test_batches == expected_test_batches
+    assert actual_test_batches.isdisjoint(set(train_df["batch_id"].unique()))
+    assert actual_test_batches.isdisjoint(set(val_df["batch_id"].unique()))
+    assert split_info["test"]["num_rows"] == 225
+
+    assert config.g4_1_evaluation_json_path.exists()
+    assert config.g4_1_comparison_csv_path.exists()
+    assert config.g4_1_predictions_csv_path.exists()
+
+    with open(config.g4_1_evaluation_json_path, encoding="utf-8") as f:
+        report = json.load(f)
+    comp_df = pd.read_csv(config.g4_1_comparison_csv_path)
+    preds_df = pd.read_csv(config.g4_1_predictions_csv_path)
+
+    assert report["retrained_on_test"] is False
+    assert report["test_summary"]["num_samples"] == 225
+    assert report["test_summary"]["num_negative_predictions"] == 0
+    assert report["test_summary"]["min_predicted_kg"] > 0.0
+    assert len(report["breakdown_by_batch"]) == 5
+    assert len(report["breakdown_by_breed"]) == 2
+    assert len(report["breakdown_by_growth_stage"]) == 4
+
+    assert not comp_df.isna().any().any()
+    assert len(preds_df) == 225
+    required_err_cols = {"actual_feed_kg", "predicted_feed_kg", "residual_kg", "abs_error_kg", "pct_error"}
+    assert required_err_cols.issubset(preds_df.columns)
+    assert not preds_df[list(required_err_cols)].isna().any().any()
+    assert (preds_df["predicted_feed_kg"] > 0.0).all()
+
