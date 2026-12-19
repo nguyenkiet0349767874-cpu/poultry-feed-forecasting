@@ -146,9 +146,11 @@ Doancoso2_hethongdubaoluongthucan/
 
 Yêu cầu hệ thống: **Python 3.10+** (đã kiểm thử ổn định trên Python `3.12.10`).
 
-### Cách 1: Khởi chạy nhanh 1-Click trên Windows (Khuyến nghị)
-1. Nhấp đúp **`setup_env.bat`** (chỉ cần chạy lần đầu để tự tạo `.venv` và cài đặt toàn bộ thư viện trong `requirements.txt`).
-2. Nhấp đúp **`run_demo.bat`** để mở trực tiếp giao diện Web Demo Streamlit tại `http://localhost:8501`.
+### Cách 1: Chạy như Phần mềm Desktop Windows 1-Click (Khuyên dùng)
+1. Nhấp đúp **`setup_env.bat`** *(chỉ chạy lần đầu trên máy mới để cài `.venv`)*.
+2. Nhấp đúp **`run_desktop_app.bat`** để mở cửa sổ **Phần mềm Desktop độc lập** (có màn hình chờ khởi động, không hiện thanh địa chỉ trình duyệt, không mở cửa sổ đen Terminal và tự tắt server khi đóng ứng dụng).
+3. *(Tùy chọn)* Nhấp đúp **`create_desktop_shortcut.bat`** để tạo biểu tượng **`Dự Báo Thức Ăn Trại Gà`** ngay ngoài màn hình Desktop Windows.
+4. Hoặc nhấp đúp **`run_demo.bat`** nếu muốn mở trực tiếp trên trình duyệt tại `http://localhost:8501`.
 
 ### Cách 2: Cài đặt thủ công trên Windows (PowerShell / CMD)
 

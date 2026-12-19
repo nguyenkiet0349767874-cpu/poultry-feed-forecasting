@@ -517,3 +517,13 @@ def test_streamlit_app_ui_and_operations_tabs() -> None:
     assert "last_batch_result" in at.session_state
     assert len(at.session_state["last_batch_result"]) == 45
 
+
+def test_desktop_app_launcher_prerequisites() -> None:
+    import launch_desktop_app
+
+    assert launch_desktop_app.APP_SCRIPT.is_file()
+    assert launch_desktop_app.ICON_ICO.is_file()
+    port = launch_desktop_app.find_free_port(preferred=8510)
+    assert isinstance(port, int) and port > 0
+    assert launch_desktop_app.launch_desktop_app(check_only=True) == 0
+
