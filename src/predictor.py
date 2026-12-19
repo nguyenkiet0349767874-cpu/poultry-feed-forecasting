@@ -12,7 +12,31 @@ import pandas as pd
 from src.config import ProjectConfig
 from src.data_generator import BREED_PROFILES, PoultryDataGenerator
 from src.data_processor import FeedDataProcessor
+from src.evaluator import RegressionEvaluator
 from src.model_trainer import ModelTrainer
+
+
+FEATURE_LABELS_VI: Dict[str, str] = {
+    "feed_lag_1": "Lượng cám hôm qua (lag 1 ngày)",
+    "feed_rolling_mean_3d": "TB cám 3 ngày gần nhất",
+    "total_biomass_kg": "Tổng sinh khối đàn (kg)",
+    "weight_gain_1d": "Tăng trọng 1 ngày (g)",
+    "avg_weight_g": "Trọng lượng TB (g)",
+    "flock_size": "Quy mô đàn (con)",
+    "age_days": "Tuổi gà (ngày)",
+    "temperature_c": "Nhiệt độ chuồng (°C)",
+    "optimal_temp_c": "Nhiệt độ chuẩn theo tuổi (°C)",
+    "thi": "Chỉ số stress nhiệt (THI)",
+    "temp_deviation_c": "Độ lệch nhiệt độ (°C)",
+    "humidity_pct": "Độ ẩm chuồng (%)",
+    "lighting_hours": "Giờ chiếu sáng (h)",
+    "mortality_count": "Số gà hao hụt (con)",
+    "mortality_rate_pct": "Tỷ lệ hao hụt (%)",
+    "month_sin": "Mùa vụ (sin tháng)",
+    "month_cos": "Mùa vụ (cos tháng)",
+    "barn_id": "Mã chuồng nuôi",
+    "breed": "Giống gà (Ross/Cobb)",
+}
 
 
 class FeedPredictor:
@@ -53,6 +77,7 @@ class FeedPredictor:
                 [*self.config.engineered_numeric_features, *self.config.categorical_features],
             )
         )
+        self._shap_explainer: Any = None
 
     @staticmethod
     def _load_metadata(path: Path) -> Dict[str, Any]:
@@ -247,8 +272,8 @@ class FeedPredictor:
 
         return working
 
-    def predict_single(self, record: Dict[str, Any]) -> Dict[str, Any]:
-        """Predict daily feed consumption (kg) and THI diagnostics for a single farm record."""
+    def _prepare_single_featured_df(self, record: Dict[str, Any]) -> pd.DataFrame:
+        """Validate a single record and engineer the canonical 19 model features."""
         self._validate_single_record(record)
         single_row = dict(record)
         single_row.setdefault(self.config.batch_column, "BATCH_SINGLE")
@@ -266,8 +291,12 @@ class FeedPredictor:
         df_input = pd.DataFrame([single_row])
         df_input[self.config.date_column] = pd.to_datetime(df_input[self.config.date_column])
         self.validate_batch_input(df_input)
+        return self.processor.engineer_features(df_input, preserve_existing_lags=True)
 
-        featured_df = self.processor.engineer_features(df_input, preserve_existing_lags=True)
+    def predict_single(self, record: Dict[str, Any]) -> Dict[str, Any]:
+        """Predict daily feed consumption (kg) and THI diagnostics for a single farm record."""
+        featured_df = self._prepare_single_featured_df(record)
+        age_days = int(featured_df["age_days"].iloc[0])
         model_input = featured_df[self.feature_columns]
         predicted_kg = float(np.maximum(self.model.predict(model_input)[0], 0.0))
 
@@ -1023,6 +1052,220 @@ class FeedPredictor:
             f"- **Chỉ số THI:** `{result['thi']:.2f}` — **Mức độ:** `{result['thi_level']}`\n"
             f"- **Khuyến nghị kỹ thuật bắt buộc:** {result['thi_recommendation']}\n"
         )
+
+    def _get_shap_explainer(self) -> Any:
+        """Lazily initialize and cache shap.TreeExplainer for the Random Forest regressor."""
+        if self._shap_explainer is None:
+            import shap
+
+            regressor = self.model.named_steps["regressor"]
+            self._shap_explainer = shap.TreeExplainer(regressor)
+        return self._shap_explainer
+
+    def explain_single_prediction(self, record: Dict[str, Any]) -> Dict[str, Any]:
+        """Compute local TreeSHAP waterfall attributions & 156-tree 80% prediction interval."""
+        featured_df = self._prepare_single_featured_df(record)
+        model_input = featured_df[self.feature_columns]
+
+        preprocessor = self.model.named_steps["preprocessor"]
+        regressor = self.model.named_steps["regressor"]
+        X_trans = preprocessor.transform(model_input)
+        if hasattr(X_trans, "toarray"):
+            X_trans = X_trans.toarray()
+
+        explainer = self._get_shap_explainer()
+        raw_shap = np.asarray(explainer.shap_values(X_trans)[0], dtype=float)
+        base_val = float(np.atleast_1d(explainer.expected_value)[0])
+        trans_names = list(preprocessor.get_feature_names_out())
+
+        # Aggregate one-hot columns back to the 19 source features
+        grouped_shap: Dict[str, float] = {f: 0.0 for f in self.feature_columns}
+        for fname, sval in zip(trans_names, raw_shap):
+            clean = fname.split("__", 1)[-1]
+            if clean.startswith("barn_id_"):
+                grouped_shap["barn_id"] += float(sval)
+            elif clean.startswith("breed_"):
+                grouped_shap["breed"] += float(sval)
+            elif clean in grouped_shap:
+                grouped_shap[clean] += float(sval)
+
+        rows: List[Dict[str, Any]] = []
+        raw_row = model_input.iloc[0].to_dict()
+        for feat, sval in grouped_shap.items():
+            val = raw_row[feat]
+            val_str = str(val) if isinstance(val, str) else f"{float(val):.2f}"
+            rows.append(
+                {
+                    "feature": feat,
+                    "label_vi": FEATURE_LABELS_VI.get(feat, feat),
+                    "feature_value": val_str,
+                    "shap_kg": round(sval, 2),
+                    "abs_shap_kg": round(abs(sval), 2),
+                    "direction": "Tăng (+)" if sval >= 0 else "Giảm (−)",
+                }
+            )
+        contrib_df = pd.DataFrame(rows).sort_values("abs_shap_kg", ascending=False).reset_index(drop=True)
+
+        # Tree-ensemble prediction interval across all estimators (e.g. 156 trees)
+        if hasattr(regressor, "estimators_"):
+            tree_preds = np.array([float(est.predict(X_trans)[0]) for est in regressor.estimators_], dtype=float)
+            p10 = float(np.maximum(np.percentile(tree_preds, 10), 0.0))
+            p50 = float(np.maximum(np.percentile(tree_preds, 50), 0.0))
+            p90 = float(np.maximum(np.percentile(tree_preds, 90), 0.0))
+            std_kg = float(tree_preds.std())
+        else:
+            pred = float(np.maximum(regressor.predict(X_trans)[0], 0.0))
+            p10 = p50 = p90 = pred
+            std_kg = 0.0
+
+        final_pred = float(np.maximum(base_val + raw_shap.sum(), 0.0))
+        return {
+            "base_value_kg": round(base_val, 2),
+            "predicted_feed_kg": round(final_pred, 2),
+            "p10_kg": round(p10, 2),
+            "p50_kg": round(p50, 2),
+            "p90_kg": round(p90, 2),
+            "std_kg": round(std_kg, 2),
+            "contributions": contrib_df,
+        }
+
+    @staticmethod
+    def compute_feeding_and_water_schedule(
+        predicted_feed_kg: float,
+        flock_size: int,
+        temperature_c: float,
+        thi: float,
+    ) -> Dict[str, Any]:
+        """Compute THI-adaptive 4-shift daily feeding schedule & biological water demand."""
+        if predicted_feed_kg < 0:
+            raise ValueError("Lượng thức ăn dự báo không được âm.")
+        if flock_size <= 0:
+            raise ValueError("Số lượng đàn (flock_size) phải lớn hơn 0.")
+
+        if thi >= 78.0:
+            mode_label = "Chế độ chống nóng (Dồn cữ sáng sớm & chiều tối)"
+            splits = [
+                ("Cữ 1 — Sáng sớm (05:30 – 07:30)", 0.35, "Cho ăn mạnh khi chuồng mát nhất"),
+                ("Cữ 2 — Trưa nắng (11:30 – 13:30)", 0.10, "Cắt giảm tối đa để tránh sốc nhiệt tiêu hóa"),
+                ("Cữ 3 — Chiều mát (16:00 – 18:00)", 0.30, "Cho ăn bù sau khi hạ nhiệt giàn cooling pad"),
+                ("Cữ 4 — Tối / Đêm (20:30 – 22:30)", 0.25, "Bù năng lượng ban đêm khi nhiệt độ giảm"),
+            ]
+        elif thi >= 72.0:
+            mode_label = "Chế độ điều chỉnh nhẹ (Giảm nhẹ cữ trưa)"
+            splits = [
+                ("Cữ 1 — Sáng (06:00 – 08:00)", 0.30, "Ưu tiên khẩu phần buổi sáng mát"),
+                ("Cữ 2 — Trưa (11:30 – 13:30)", 0.15, "Giảm lượng cám giờ cao điểm nắng"),
+                ("Cữ 3 — Chiều (15:30 – 17:30)", 0.30, "Tăng tốc độ rải cám chiều"),
+                ("Cữ 4 — Tối (20:00 – 22:00)", 0.25, "Ổn định lượng ăn cuối ngày"),
+            ]
+        else:
+            mode_label = "Chế độ chuẩn (Phân bổ đều 4 cữ)"
+            splits = [
+                ("Cữ 1 — Sáng (06:00 – 08:00)", 0.25, "Rải cám đồng đều theo máng"),
+                ("Cữ 2 — Trưa (11:30 – 13:30)", 0.25, "Duy trì nhịp ăn ổn định"),
+                ("Cữ 3 — Chiều (16:00 – 18:00)", 0.25, "Kiểm tra mực nước và máng ăn"),
+                ("Cữ 4 — Tối (20:00 – 22:00)", 0.25, "Bổ sung đủ định mức cuối ngày"),
+            ]
+
+        rows = [
+            {
+                "Khung giờ cho ăn": slot,
+                "Tỷ lệ (%)": round(pct * 100.0, 0),
+                "Lượng cám (kg)": round(float(predicted_feed_kg) * pct, 1),
+                "Số bao 25kg": round((float(predicted_feed_kg) * pct) / 25.0, 1),
+                "Lưu ý vận hành": note,
+            }
+            for slot, pct, note in splits
+        ]
+
+        # Biological water-to-feed ratio scales upward above 24°C due to evaporative cooling
+        temp_excess = max(float(temperature_c) - 24.0, 0.0)
+        water_feed_ratio = round(min(1.85 + 0.08 * temp_excess, 3.10), 2)
+        water_liters_day = round(float(predicted_feed_kg) * water_feed_ratio, 1)
+        water_per_bird_ml = round((water_liters_day * 1000.0) / float(flock_size), 1)
+
+        return {
+            "feeding_mode": mode_label,
+            "schedule_df": pd.DataFrame(rows),
+            "water_feed_ratio": water_feed_ratio,
+            "water_liters_day": water_liters_day,
+            "water_m3_day": round(water_liters_day / 1000.0, 2),
+            "water_per_bird_ml": water_per_bird_ml,
+        }
+
+    def compare_models_on_record(self, record: Dict[str, Any]) -> pd.DataFrame:
+        """Run inference across all saved frozen models on the same farm record for live comparison."""
+        featured_df = self._prepare_single_featured_df(record)
+        model_input = featured_df[self.feature_columns]
+
+        candidate_specs: List[Tuple[str, Path, bool]] = [
+            ("Random Forest (Optuna Tuned ★ Chính)", self.model_path, True),
+            ("XGBoost (Optuna Tuned)", self.config.candidates_dir / "xgboost_tuned.joblib", False),
+            ("LightGBM (Optuna Tuned)", self.config.candidates_dir / "lightgbm_tuned.joblib", False),
+            ("Ridge Regression (Tuned G3.2)", self.config.candidates_dir / "ridge_tuned.joblib", False),
+            ("Ridge Regression (Baseline G2.3)", self.config.models_dir / "baseline_best.joblib", False),
+        ]
+
+        rows: List[Dict[str, Any]] = []
+        primary_pred: Optional[float] = None
+        for label, path, is_primary in candidate_specs:
+            if not path.exists():
+                continue
+            mdl = self.model if is_primary else ModelTrainer.load_model(path)
+            raw_val = float(mdl.predict(model_input)[0])
+            if is_primary:
+                primary_pred = max(raw_val, 0.0)
+            note = "An toàn sinh học (>0)" if raw_val > 0 else "Cảnh báo: Dự báo ÂM phi vật lý!"
+            rows.append(
+                {
+                    "Mô hình": label,
+                    "Dự báo thô (kg)": round(raw_val, 2),
+                    "Dự báo chuẩn hóa (kg)": round(max(raw_val, 0.0), 2),
+                    "Hợp lệ sinh học": "✅ Hợp lệ" if raw_val > 0 else "❌ Âm (< 0 kg)",
+                    "Ghi chú": note,
+                }
+            )
+
+        out_df = pd.DataFrame(rows)
+        if not out_df.empty and primary_pred is not None:
+            out_df["Chênh vs mô hình chính (kg)"] = np.round(out_df["Dự báo thô (kg)"] - primary_pred, 2)
+        return out_df
+
+    @staticmethod
+    def evaluate_uploaded_batch_actuals(result_df: pd.DataFrame) -> Optional[Dict[str, Any]]:
+        """Auto-evaluate forecast accuracy if uploaded CSV includes ground-truth feed_consumption_kg."""
+        if "feed_consumption_kg" not in result_df.columns or "predicted_feed_kg" not in result_df.columns:
+            return None
+
+        eval_df = result_df.copy()
+        eval_df["feed_consumption_kg"] = pd.to_numeric(eval_df["feed_consumption_kg"], errors="coerce")
+        eval_df = eval_df.dropna(subset=["feed_consumption_kg", "predicted_feed_kg"]).copy()
+        if eval_df.empty:
+            return None
+
+        y_true = eval_df["feed_consumption_kg"].to_numpy(dtype=float)
+        y_pred = eval_df["predicted_feed_kg"].to_numpy(dtype=float)
+        metrics = RegressionEvaluator().evaluate(y_true, y_pred, model_name="Uploaded Batch")
+
+        eval_df["residual_kg"] = np.round(y_true - y_pred, 2)
+        eval_df["abs_error_kg"] = np.round(np.abs(y_true - y_pred), 2)
+        eval_df["pct_error"] = np.round((eval_df["abs_error_kg"] / np.maximum(np.abs(y_true), 1e-6)) * 100.0, 2)
+
+        worst_cols = [
+            c
+            for c in ("date", "batch_id", "age_days", "flock_size", "temperature_c", "thi", "feed_consumption_kg", "predicted_feed_kg", "abs_error_kg", "pct_error")
+            if c in eval_df.columns
+        ]
+        top5_errors = eval_df.sort_values("abs_error_kg", ascending=False).head(5)[worst_cols].reset_index(drop=True)
+
+        return {
+            "num_rows": len(eval_df),
+            "metrics": metrics.to_dict(),
+            "mean_bias_kg": round(float(np.mean(y_pred - y_true)), 2),
+            "max_error_kg": round(float(eval_df["abs_error_kg"].max()), 2),
+            "evaluated_df": eval_df,
+            "top5_errors": top5_errors,
+        }
 
 
 class FarmHistoryStore:

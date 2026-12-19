@@ -148,6 +148,37 @@ def get_default_sample_batch_forecast() -> pd.DataFrame:
 
 
 @st.cache_data
+def get_sample_test_batch_actuals(batch_id: str = "BATCH_023") -> pd.DataFrame:
+    """Load one held-out Test batch (with ground-truth feed_consumption_kg) for CSV backtest demo."""
+    feat_path = ProjectConfig().features_data_path
+    if not feat_path.exists():
+        return pd.DataFrame()
+    df = pd.read_csv(feat_path)
+    sub = df[df["batch_id"] == batch_id].sort_values("age_days").copy()
+    keep_cols = [
+        c
+        for c in (
+            "date",
+            "batch_id",
+            "barn_id",
+            "breed",
+            "age_days",
+            "flock_size",
+            "mortality_count",
+            "avg_weight_g",
+            "temperature_c",
+            "humidity_pct",
+            "lighting_hours",
+            "feed_lag_1",
+            "feed_rolling_mean_3d",
+            "feed_consumption_kg",
+        )
+        if c in sub.columns
+    ]
+    return sub[keep_cols].reset_index(drop=True)
+
+
+@st.cache_data
 def run_cached_what_if(
     record_items: Tuple[Tuple[str, Any], ...],
     vary_param: str,
@@ -523,6 +554,13 @@ def render_tab_single(predictor: FeedPredictor, history_store: FarmHistoryStore)
         price_per_kg_vnd=phase_info["default_price_vnd"],
         safety_buffer_pct=5.0,
     )
+    shap_exp = predictor.explain_single_prediction(record)
+    feed_water = predictor.compute_feeding_and_water_schedule(
+        predicted_feed_kg=result["predicted_feed_kg"],
+        flock_size=int(flock_size),
+        temperature_c=float(temperature_c),
+        thi=result["thi"],
+    )
 
     with right_col:
         st.markdown("#### 📈 Kết quả dự báo & Cảnh báo vi khí hậu")
@@ -553,6 +591,24 @@ def render_tab_single(predictor: FeedPredictor, history_store: FarmHistoryStore)
 
         _render_thi_alert_box(result)
 
+        u1, u2 = st.columns(2)
+        u1.metric(
+            "Khoảng tin cậy 80% (156 cây RF)",
+            f"{shap_exp['p10_kg']:,.0f} – {shap_exp['p90_kg']:,.0f} kg",
+            delta=f"Trung vị: {shap_exp['p50_kg']:,.1f} kg (σ = ±{shap_exp['std_kg']:.1f} kg)",
+            delta_color="off",
+            border=True,
+            height="stretch",
+        )
+        u2.metric(
+            "Nhu cầu nước uống hôm nay",
+            f"{feed_water['water_liters_day']:,.0f} lít",
+            delta=f"{feed_water['water_per_bird_ml']:.0f} ml/con (Tỷ lệ {feed_water['water_feed_ratio']:.2f} L/kg cám)",
+            delta_color="off",
+            border=True,
+            height="stretch",
+        )
+
         st.info(
             f"**{phase_info['phase_label']}** — Kèm 5% dự phòng cần **{quick_logistics['bags_needed']} bao 25 kg** "
             f"({quick_logistics['planned_feed_kg']:,.1f} kg) • Ước tính **{quick_logistics['estimated_cost_million_vnd']:.2f} triệu VNĐ** "
@@ -560,19 +616,82 @@ def render_tab_single(predictor: FeedPredictor, history_store: FarmHistoryStore)
             icon=":material/inventory_2:",
         )
 
-        fig = _plot_single_reference_curve(
-            predictor=predictor,
-            breed=breed,
-            flock_size=int(flock_size),
-            age_days=int(age_days),
-            predicted_kg=result["predicted_feed_kg"],
+        single_view = st.segmented_control(
+            "Chọn góc nhìn phân tích cho dự báo hôm nay:",
+            options=["curve", "shap", "schedule"],
+            default="curve",
+            required=True,
+            format_func=lambda v: {
+                "curve": "📈 Đường cong chuẩn 45 ngày",
+                "shap": "🔍 Giải thích SHAP tức thì",
+                "schedule": "🥣 Chia 4 cữ ăn & Nước",
+            }[v],
+            key="single_detail_view",
         )
-        st.pyplot(
-            fig,
-            width="stretch",
-            alt=f"Biểu đồ đối chiếu lượng thức ăn dự báo {result['predicted_feed_kg']:,.1f} kg tại ngày tuổi {age_days} trên đường cong chuẩn {breed}",
-        )
-        plt.close(fig)
+
+        if single_view == "curve":
+            fig = _plot_single_reference_curve(
+                predictor=predictor,
+                breed=breed,
+                flock_size=int(flock_size),
+                age_days=int(age_days),
+                predicted_kg=result["predicted_feed_kg"],
+            )
+            st.pyplot(
+                fig,
+                width="stretch",
+                alt=f"Biểu đồ đối chiếu lượng thức ăn dự báo {result['predicted_feed_kg']:,.1f} kg tại ngày tuổi {age_days} trên đường cong chuẩn {breed}",
+            )
+            plt.close(fig)
+        elif single_view == "shap":
+            top_contrib = shap_exp["contributions"].head(8).iloc[::-1].copy()
+            top_contrib["Tác động SHAP (kg)"] = top_contrib["shap_kg"]
+            st.caption(
+                f"Giá trị cơ sở tập Train `E[f(X)] = {shap_exp['base_value_kg']:,.1f} kg` "
+                f"→ Cộng dồn tác động 19 đặc trưng = **`{shap_exp['predicted_feed_kg']:,.2f} kg`**."
+            )
+            st.echarts_chart(
+                {
+                    "tooltip": {"trigger": "axis"},
+                    "dataset": {"source": top_contrib[["label_vi", "Tác động SHAP (kg)"]]},
+                    "grid": {"left": "34%", "right": "8%", "top": "6%", "bottom": "12%"},
+                    "xAxis": {"type": "value", "name": "Đóng góp (kg)"},
+                    "yAxis": {"type": "category"},
+                    "series": [
+                        {
+                            "type": "bar",
+                            "name": "SHAP (kg)",
+                            "encode": {"x": "Tác động SHAP (kg)", "y": "label_vi"},
+                            "label": {"show": True, "position": "right"},
+                            "itemStyle": {"color": "#2a9d8f"},
+                        }
+                    ],
+                },
+                height=330,
+                key="echarts_local_shap",
+                alt="Biểu đồ SHAP cục bộ giải thích mức đóng góp tăng hoặc giảm bằng kg của Top 8 đặc trưng cho ngày dự báo hiện tại",
+            )
+            st.dataframe(
+                shap_exp["contributions"][["label_vi", "feature_value", "shap_kg", "direction"]].head(10).rename(
+                    columns={
+                        "label_vi": "Đặc trưng",
+                        "feature_value": "Giá trị đầu vào",
+                        "shap_kg": "Đóng góp SHAP (kg)",
+                        "direction": "Chiều tác động",
+                    }
+                ),
+                width="stretch",
+                hide_index=True,
+                alt="Bảng chi tiết đóng góp SHAP bằng kg của 10 đặc trưng ảnh hưởng mạnh nhất đến dự báo hôm nay",
+            )
+        else:
+            st.markdown(f"**{feed_water['feeding_mode']}**")
+            st.dataframe(
+                feed_water["schedule_df"],
+                width="stretch",
+                hide_index=True,
+                alt="Bảng lịch phân bổ lượng thức ăn qua 4 cữ sáng trưa chiều tối thích ứng với chỉ số THI",
+            )
 
         feeding_order_md = predictor.build_daily_feeding_order_markdown(record, result, quick_logistics)
         with st.container(horizontal=True, vertical_alignment="center"):
@@ -829,6 +948,11 @@ def render_tab_batch(predictor: FeedPredictor) -> None:
             width="stretch",
         )
         use_demo = st.checkbox("Dùng ngay dữ liệu mẫu 45 ngày để chạy thử", value=False, key="batch_use_demo")
+        use_test_sample = st.checkbox(
+            "Chấm điểm thử trên 1 lứa Test có thực tế (BATCH_023)",
+            value=False,
+            key="batch_use_test_actuals",
+        )
 
     uploaded_file = st.file_uploader("Tải lên tệp CSV dữ liệu trang trại gà", type=["csv"], key="batch_csv_uploader")
 
@@ -842,6 +966,12 @@ def render_tab_batch(predictor: FeedPredictor) -> None:
         except Exception as exc:
             st.error(f"Không thể đọc tệp CSV: {exc}")
             return
+    elif use_test_sample:
+        test_df = get_sample_test_batch_actuals("BATCH_023")
+        if not test_df.empty:
+            input_df = test_df
+            source_label = "BATCH_023 (Tập Test độc lập có thực tế)"
+            st.info("Đang đối chiếu trực tiếp trên lứa Test `BATCH_023` (45 ngày có nhãn thực tế `feed_consumption_kg`).")
     elif use_demo:
         input_df = sample_df.copy()
         st.info("Đang chạy thử nghiệm trên dữ liệu mẫu 45 ngày (`DEMO_BATCH_01`, có đợt nắng nóng ngày 29–34).")
@@ -899,6 +1029,49 @@ def render_tab_batch(predictor: FeedPredictor) -> None:
         alt=f"Biểu đồ dự báo lượng thức ăn theo ngày tuổi và diễn biến nhiệt độ/THI cho lứa {selected_batch}",
     )
     plt.close(fig)
+
+    eval_out = predictor.evaluate_uploaded_batch_actuals(result_df)
+    if eval_out is not None:
+        st.divider()
+        st.markdown(f"#### 📐 Tự động Chấm điểm Độ chính xác AI trên dữ liệu Thực tế ({eval_out['num_rows']} ngày)")
+        em = eval_out["metrics"]
+        e1, e2, e3, e4 = st.columns(4)
+        e1.metric("RMSE", f"{em['rmse']:.2f} kg", delta=f"Max Error: {eval_out['max_error_kg']:.1f} kg", delta_color="off", border=True, height="stretch")
+        e2.metric("MAE", f"{em['mae']:.2f} kg", delta=f"Mean Bias: {eval_out['mean_bias_kg']:+.2f} kg", delta_color="off", border=True, height="stretch")
+        e3.metric("MAPE", f"{em['mape']:.2f}%", border=True, height="stretch")
+        e4.metric("R²", f"{em['r2']:.4f}", border=True, height="stretch")
+
+        ev_col1, ev_col2 = st.columns([1.15, 1.0], gap="large")
+        with ev_col1:
+            res_chart_df = eval_out["evaluated_df"][["age_days", "residual_kg"]].copy()
+            res_chart_df["Ngày tuổi"] = res_chart_df["age_days"].astype(str)
+            st.echarts_chart(
+                {
+                    "tooltip": {"trigger": "axis"},
+                    "dataset": {"source": res_chart_df[["Ngày tuổi", "residual_kg"]]},
+                    "xAxis": {"type": "category", "name": "Tuổi (ngày)"},
+                    "yAxis": {"type": "value", "name": "Sai số (Thực tế − Dự báo, kg)"},
+                    "series": [
+                        {
+                            "type": "bar",
+                            "name": "Sai số (kg)",
+                            "encode": {"x": "Ngày tuổi", "y": "residual_kg"},
+                            "itemStyle": {"color": "#1b365d"},
+                        }
+                    ],
+                },
+                height=310,
+                key="echarts_batch_residuals",
+                alt="Biểu đồ sai số thực tế trừ dự báo theo từng ngày tuổi của tệp CSV vừa tải lên",
+            )
+        with ev_col2:
+            st.markdown("##### Top 5 ngày có sai số lớn nhất")
+            st.dataframe(
+                eval_out["top5_errors"],
+                width="stretch",
+                hide_index=True,
+                alt="Bảng 5 ngày có sai số dự báo tuyệt đối lớn nhất trên dữ liệu thực tế vừa tải lên",
+            )
 
     display_cols = [
         "date",
@@ -1595,12 +1768,80 @@ def _render_ops_what_if(predictor: FeedPredictor) -> None:
         )
 
 
+def _render_ops_model_arena(predictor: FeedPredictor) -> None:
+    """Sub-view 6 of Tab 4: Live Multi-Model Arena comparing RF vs XGBoost vs LightGBM vs Ridge."""
+    st.markdown("#### 🤖 Đấu trường Đa mô hình AI trên đúng đầu vào hiện tại (Tab 1)")
+    st.caption(
+        "Chạy song song các mô hình đã huấn luyện và đóng băng ở G2.3 / G3.2 (Random Forest, XGBoost, LightGBM, Ridge) "
+        "trên cùng bộ thông số của Tab 1 để quan sát sự đồng thuận và phát hiện mô hình dự báo âm phi vật lý."
+    )
+
+    last_record, last_single = _get_base_single_record(predictor)
+    shap_exp = predictor.explain_single_prediction(last_record)
+    arena_df = predictor.compare_models_on_record(last_record)
+
+    st.caption(
+        f"Đầu vào đang đối chiếu: `{last_record['breed']}` | `{last_record['barn_id']}` | "
+        f"Tuổi `{last_record['age_days']}` ngày | `{int(last_record['flock_size']):,}` con | "
+        f"`{last_record['temperature_c']}°C` / `{last_record['humidity_pct']}%`."
+    )
+
+    if arena_df.empty:
+        st.warning("Chưa tìm thấy các mô hình ứng viên để so sánh.")
+        return
+
+    neg_models = arena_df[arena_df["Dự báo thô (kg)"] <= 0]
+    if not neg_models.empty:
+        bad_names = ", ".join(neg_models["Mô hình"].tolist())
+        st.error(
+            f"**Phát hiện dự báo âm phi vật lý!** Các mô hình tuyến tính `{bad_names}` vừa dự báo giá trị `<= 0 kg` "
+            f"trong khi mô hình chốt `Random Forest` vẫn giữ dự báo dương an toàn `{last_single['predicted_feed_kg']:,.2f} kg`.",
+            icon=":material/report:",
+        )
+
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Mô hình chính (RF Tuned)", f"{last_single['predicted_feed_kg']:,.2f} kg", delta=f"80% CI: [{shap_exp['p10_kg']:,.0f} – {shap_exp['p90_kg']:,.0f}]", delta_color="off", border=True, height="stretch")
+    c2.metric("Số mô hình tham gia", f"{len(arena_df)} mô hình", delta=f"{int((arena_df['Dự báo thô (kg)'] > 0).sum())} mô hình dự báo dương", delta_color="off", border=True, height="stretch")
+    tree_only = arena_df[arena_df["Mô hình"].str.contains("Random Forest|XGBoost|LightGBM")]
+    spread_kg = float(tree_only["Dự báo thô (kg)"].max() - tree_only["Dự báo thô (kg)"].min()) if len(tree_only) > 1 else 0.0
+    c3.metric("Độ chênh nhóm Cây/Boosting", f"±{spread_kg / 2.0:,.1f} kg", delta=f"Biên độ: {spread_kg:,.1f} kg", delta_color="off", border=True, height="stretch")
+
+    chart_df = arena_df[["Mô hình", "Dự báo thô (kg)"]].copy()
+    st.echarts_chart(
+        {
+            "tooltip": {"trigger": "axis"},
+            "dataset": {"source": chart_df},
+            "grid": {"left": "28%", "right": "8%", "top": "8%", "bottom": "12%"},
+            "xAxis": {"type": "value", "name": "Lượng cám dự báo (kg)"},
+            "yAxis": {"type": "category"},
+            "series": [
+                {
+                    "type": "bar",
+                    "name": "Dự báo thô (kg)",
+                    "encode": {"x": "Dự báo thô (kg)", "y": "Mô hình"},
+                    "label": {"show": True, "position": "right"},
+                    "itemStyle": {"color": "#2a9d8f"},
+                }
+            ],
+        },
+        height=320,
+        key="echarts_model_arena",
+        alt="Biểu đồ cột ngang so sánh lượng thức ăn dự báo của Random Forest, XGBoost, LightGBM và Ridge trên cùng dữ liệu",
+    )
+    st.dataframe(
+        arena_df,
+        width="stretch",
+        hide_index=True,
+        alt="Bảng chi tiết kết quả dự báo, tính hợp lệ sinh học và chênh lệch giữa các mô hình AI",
+    )
+
+
 def render_tab_operations(predictor: FeedPredictor) -> None:
-    """Render Tab 4: Warehouse logistics, 7-day/Silo runway, anomaly/FCR, economics & 2D What-If."""
-    st.subheader("🏭 Quản lý Kho cám, Dự báo 7 ngày, Kinh tế lứa nuôi & What-If")
+    """Render Tab 4: Warehouse logistics, 7-day/Silo runway, anomaly/FCR, economics, What-If & Model Arena."""
+    st.subheader("🏭 Quản lý Kho cám, Dự báo 7 ngày, Kinh tế lứa nuôi & Đấu trường AI")
     mode = st.segmented_control(
         "Chọn công cụ nghiệp vụ:",
-        options=["logistics", "forecast_7d", "anomaly", "economics", "what_if"],
+        options=["logistics", "forecast_7d", "anomaly", "economics", "what_if", "model_arena"],
         default="logistics",
         required=True,
         format_func=lambda v: {
@@ -1609,6 +1850,7 @@ def render_tab_operations(predictor: FeedPredictor) -> None:
             "anomaly": "🩺 Giám sát & FCR",
             "economics": "💰 Kinh tế & Lợi nhuận",
             "what_if": "🌡️ What-If 1D & 2D",
+            "model_arena": "🤖 Đấu trường AI",
         }[v],
         key="ops_mode_selector",
     )
@@ -1622,8 +1864,10 @@ def render_tab_operations(predictor: FeedPredictor) -> None:
         _render_ops_anomaly(predictor)
     elif mode == "economics":
         _render_ops_economics(predictor)
-    else:
+    elif mode == "what_if":
         _render_ops_what_if(predictor)
+    else:
+        _render_ops_model_arena(predictor)
 
 
 def render_tab_analytics(predictor: FeedPredictor) -> None:

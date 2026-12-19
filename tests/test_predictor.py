@@ -374,6 +374,91 @@ def test_farm_history_store_sqlite(tmp_path) -> None:
     assert store.list_entries().empty
 
 
+def test_explain_single_prediction_shap_and_confidence_band() -> None:
+    predictor = FeedPredictor()
+    rec = {
+        "date": "2025-07-10",
+        "barn_id": "BARN_C",
+        "breed": "Cobb 500",
+        "age_days": 35,
+        "flock_size": 11100,
+        "mortality_count": 22,
+        "avg_weight_g": 2240.0,
+        "prev_avg_weight_g": 2170.0,
+        "temperature_c": 37.0,
+        "humidity_pct": 78.0,
+        "lighting_hours": 18.5,
+        "feed_lag_1": 1620.0,
+        "feed_rolling_mean_3d": 1710.0,
+    }
+    pred = predictor.predict_single(rec)
+    exp = predictor.explain_single_prediction(rec)
+
+    assert len(exp["contributions"]) == 19
+    assert exp["predicted_feed_kg"] == pytest.approx(pred["predicted_feed_kg"], abs=0.2)
+    assert exp["base_value_kg"] + float(exp["contributions"]["shap_kg"].sum()) == pytest.approx(
+        exp["predicted_feed_kg"], abs=0.25
+    )
+    assert exp["p10_kg"] <= exp["p50_kg"] <= exp["p90_kg"]
+    assert exp["std_kg"] >= 0.0
+
+
+def test_feeding_and_water_schedule_heat_adaptation() -> None:
+    cool = FeedPredictor.compute_feeding_and_water_schedule(
+        predicted_feed_kg=1800.0,
+        flock_size=11000,
+        temperature_c=23.0,
+        thi=69.0,
+    )
+    assert list(cool["schedule_df"]["Tỷ lệ (%)"]) == [25.0, 25.0, 25.0, 25.0]
+    assert cool["water_feed_ratio"] == pytest.approx(1.85, abs=0.01)
+
+    hot = FeedPredictor.compute_feeding_and_water_schedule(
+        predicted_feed_kg=1600.0,
+        flock_size=11000,
+        temperature_c=37.0,
+        thi=88.5,
+    )
+    # Under heat stress, noon meal drops to 10% and early morning rises to 35%
+    assert list(hot["schedule_df"]["Tỷ lệ (%)"]) == [35.0, 10.0, 30.0, 25.0]
+    assert hot["water_feed_ratio"] > cool["water_feed_ratio"]
+    assert hot["water_per_bird_ml"] > 200.0
+
+
+def test_compare_models_on_record_and_batch_actuals_eval() -> None:
+    predictor = FeedPredictor()
+    day1_rec = {
+        "date": "2025-05-01",
+        "barn_id": "BARN_A",
+        "breed": "Ross 308",
+        "age_days": 1,
+        "flock_size": 11000,
+        "mortality_count": 10,
+        "avg_weight_g": 45.0,
+        "prev_avg_weight_g": 45.0,
+        "temperature_c": 32.0,
+        "humidity_pct": 65.0,
+        "lighting_hours": 23.0,
+        "feed_lag_1": 0.0,
+        "feed_rolling_mean_3d": 0.0,
+    }
+    arena = predictor.compare_models_on_record(day1_rec)
+    assert not arena.empty
+    assert "Random Forest" in arena["Mô hình"].iloc[0]
+
+    # Auto-evaluation on Test batch BATCH_023 when features dataset is present
+    feat_path = ProjectConfig().features_data_path
+    if feat_path.exists():
+        df = pd.read_csv(feat_path)
+        b23 = df[df["batch_id"] == "BATCH_023"].copy()
+        batch_out = predictor.predict_batch(b23)
+        eval_out = FeedPredictor.evaluate_uploaded_batch_actuals(batch_out)
+        assert eval_out is not None
+        assert eval_out["num_rows"] == 45
+        assert eval_out["metrics"]["r2"] > 0.98
+        assert len(eval_out["top5_errors"]) == 5
+
+
 def test_streamlit_app_ui_and_operations_tabs() -> None:
     from streamlit.testing.v1 import AppTest
 
@@ -390,6 +475,14 @@ def test_streamlit_app_ui_and_operations_tabs() -> None:
     # Multi-barn data_editor should load all 5 barns cleanly
     assert len(at.dataframe) >= 1
 
+    # Tab 1 detail segmented view: Local SHAP waterfall & Adaptive 4-shift feeding schedule
+    at.segmented_control(key="single_detail_view").set_value("shap").run()
+    assert not at.exception
+    at.segmented_control(key="single_detail_view").set_value("schedule").run()
+    assert not at.exception
+    at.segmented_control(key="single_detail_view").set_value("curve").run()
+    assert not at.exception
+
     # Save current single forecast to comparison history + SQLite, then clear to keep DB clean
     at.button(key="btn_save_history").click().run()
     assert not at.exception
@@ -397,7 +490,7 @@ def test_streamlit_app_ui_and_operations_tabs() -> None:
     at.button(key="btn_clear_history").click().run()
     assert not at.exception
 
-    # Switch Tab 4 modes -> forecast_7d, anomaly, economics, what_if (1D & 2D Heatmap)
+    # Switch Tab 4 modes -> forecast_7d, anomaly, economics, what_if (1D & 2D Heatmap), model_arena
     at.segmented_control(key="ops_mode_selector").set_value("forecast_7d").run()
     assert not at.exception
     assert len(at.echarts_chart) >= 2  # Multi-barn + Silo runway
@@ -415,8 +508,11 @@ def test_streamlit_app_ui_and_operations_tabs() -> None:
     at.segmented_control(key="what_if_dim_mode").set_value("2d").run()
     assert not at.exception
 
-    # Trigger Tab 3 built-in 45-day demo batch
-    at.checkbox(key="batch_use_demo").check().run()
+    at.segmented_control(key="ops_mode_selector").set_value("model_arena").run()
+    assert not at.exception
+
+    # Trigger Tab 3 built-in Test batch with actuals (BATCH_023) to verify auto backtesting
+    at.checkbox(key="batch_use_test_actuals").check().run()
     assert not at.exception
     assert "last_batch_result" in at.session_state
     assert len(at.session_state["last_batch_result"]) == 45
