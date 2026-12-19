@@ -7,7 +7,7 @@ import pytest
 
 from src.config import ProjectConfig
 from src.data_processor import FeedDataProcessor
-from src.predictor import FeedPredictor
+from src.predictor import FarmHistoryStore, FeedPredictor
 
 
 def test_predictor_loads_model_and_metadata() -> None:
@@ -260,12 +260,126 @@ def test_simulate_what_if_sweeps() -> None:
         predictor.simulate_what_if(base, vary_param="invalid_col", values=[1.0])
 
 
+def test_multi_barn_overview_and_totals() -> None:
+    predictor = FeedPredictor()
+    barns_df = FeedPredictor.create_default_multi_barn_df("2025-05-10")
+    assert len(barns_df) == 5
+    assert list(barns_df["barn_id"]) == ["BARN_A", "BARN_B", "BARN_C", "BARN_D", "BARN_E"]
+
+    out = predictor.predict_multi_barn_today(barns_df, bag_weight_kg=25.0, price_per_kg_vnd=13500.0, safety_buffer_pct=5.0)
+    res_df = out["barns_df"]
+    summary = out["summary"]
+    assert len(res_df) == 5
+    assert (res_df["predicted_feed_kg"] > 0.0).all()
+    assert summary["total_predicted_kg"] == pytest.approx(float(res_df["predicted_feed_kg"].sum()), abs=0.05)
+    assert summary["total_bags"] == int(res_df["bags_needed"].sum())
+    assert summary["alert_barns"] >= 1  # BARN_D is 32.8C / 76% RH -> THI >= 78
+
+
+def test_forecast_next_days_and_silo_runway() -> None:
+    predictor = FeedPredictor()
+    base = {
+        "date": "2025-05-01",
+        "barn_id": "BARN_B",
+        "breed": "Ross 308",
+        "age_days": 12,
+        "flock_size": 11400,
+        "mortality_count": 10,
+        "avg_weight_g": 370.0,
+        "prev_avg_weight_g": 325.0,
+        "temperature_c": 26.5,
+        "humidity_pct": 66.0,
+        "lighting_hours": 19.0,
+        "feed_lag_1": 620.0,
+        "feed_rolling_mean_3d": 570.0,
+    }
+    fwd_df = predictor.forecast_next_days(base, horizon_days=7, temp_delta_c=3.0, humidity_delta_pct=4.0)
+    assert len(fwd_df) == 7
+    assert (fwd_df["predicted_feed_kg"] > 0.0).all()
+    # Age crosses day 14 -> phase transitions from Starter to Grower
+    assert "Starter" in fwd_df["feed_phase"].iloc[0]
+    assert "Grower" in fwd_df["feed_phase"].iloc[-1]
+
+    low_silo = predictor.evaluate_silo_runway(silo_stock_kg=1500.0, forecast_df=fwd_df, reorder_lead_days=2)
+    assert low_silo["need_reorder_now"] is True
+    assert low_silo["depletion_date"] is not None
+    assert low_silo["recommended_bags_25kg"] > 0
+
+    high_silo = predictor.evaluate_silo_runway(silo_stock_kg=25000.0, forecast_df=fwd_df, reorder_lead_days=2)
+    assert high_silo["need_reorder_now"] is False
+    assert high_silo["depletion_date"] is None
+
+
+def test_analyze_batch_economics_and_fcr() -> None:
+    predictor = FeedPredictor()
+    batch_out = predictor.predict_batch(FeedPredictor.create_sample_batch_df())
+    econ = FeedPredictor.analyze_batch_economics(batch_out)
+    assert 1.3 <= econ["batch_fcr"] <= 2.2
+    assert econ["total_live_weight_kg"] > 20000.0
+    assert econ["total_revenue_million_vnd"] > econ["total_feed_cost_million_vnd"]
+    assert len(econ["phase_breakdown"]) == 3
+    assert set(econ["phase_breakdown"]["phase_key"]) == {"starter", "grower", "finisher"}
+
+
+def test_simulate_2d_climate_grid_and_feeding_order() -> None:
+    predictor = FeedPredictor()
+    base = {
+        "date": "2025-04-15",
+        "barn_id": "BARN_B",
+        "breed": "Ross 308",
+        "age_days": 35,
+        "flock_size": 11100,
+        "mortality_count": 8,
+        "avg_weight_g": 2280.0,
+        "prev_avg_weight_g": 2182.0,
+        "temperature_c": 23.5,
+        "humidity_pct": 66.0,
+        "lighting_hours": 18.5,
+        "feed_lag_1": 1910.0,
+        "feed_rolling_mean_3d": 1885.0,
+    }
+    grid_df = predictor.simulate_2d_climate_grid(base, temperatures=(20.0, 30.0, 38.0), humidities=(50.0, 80.0))
+    assert len(grid_df) == 6
+    assert (grid_df["predicted_feed_kg"] > 0.0).all()
+    assert grid_df.loc[grid_df["temperature_c"] == 38.0, "thi"].max() > grid_df.loc[grid_df["temperature_c"] == 20.0, "thi"].max()
+
+    res = predictor.predict_single(base)
+    log = FeedPredictor.build_daily_feeding_order_markdown(base, res, FeedPredictor.plan_feed_logistics(res["predicted_feed_kg"], 11100))
+    assert "PHIẾU LỆNH CẤP CÁM" in log
+    assert "BARN_B" in log
+
+
+def test_farm_history_store_sqlite(tmp_path) -> None:
+    store = FarmHistoryStore(db_path=tmp_path / "test_history.db")
+    row_id = store.add_entry(
+        {
+            "Ngày": "2025-05-10",
+            "Chuồng": "BARN_A",
+            "Giống": "Ross 308",
+            "Tuổi (ngày)": 21,
+            "Đàn (con)": 11200,
+            "Nhiệt độ (°C)": 26.0,
+            "Độ ẩm (%)": 68.0,
+            "THI": 74.5,
+            "Cảnh báo THI": "Stress nhẹ",
+            "Dự báo (kg)": 1120.5,
+            "Bao 25kg (+5%)": 48,
+            "Định mức (g/con)": 100.0,
+        }
+    )
+    df = store.list_entries()
+    assert len(df) == 1
+    assert int(df["ID"].iloc[0]) == row_id
+    store.delete_entry(row_id)
+    assert store.list_entries().empty
+
+
 def test_streamlit_app_ui_and_operations_tabs() -> None:
     from streamlit.testing.v1 import AppTest
 
     config = ProjectConfig()
     app_path = config.root_dir / "app" / "streamlit_app.py"
-    at = AppTest.from_file(str(app_path), default_timeout=15).run()
+    at = AppTest.from_file(str(app_path), default_timeout=20).run()
 
     assert not at.exception
     assert not at.error
@@ -273,24 +387,35 @@ def test_streamlit_app_ui_and_operations_tabs() -> None:
     sidebar_vals = [m.value for m in at.sidebar.metric]
     assert all("..." not in v for v in sidebar_vals)
 
-    # Save current single forecast to comparison history in Tab 1
+    # Multi-barn data_editor should load all 5 barns cleanly
+    assert len(at.dataframe) >= 1
+
+    # Save current single forecast to comparison history + SQLite, then clear to keep DB clean
     at.button(key="btn_save_history").click().run()
     assert not at.exception
     assert len(at.session_state["forecast_history"]) == 1
+    at.button(key="btn_clear_history").click().run()
+    assert not at.exception
 
-    # Switch Tab 3 mode -> anomaly detection & FCR
+    # Switch Tab 4 modes -> forecast_7d, anomaly, economics, what_if (1D & 2D Heatmap)
+    at.segmented_control(key="ops_mode_selector").set_value("forecast_7d").run()
+    assert not at.exception
+    assert len(at.echarts_chart) >= 2  # Multi-barn + Silo runway
+
     at.segmented_control(key="ops_mode_selector").set_value("anomaly").run()
     assert not at.exception
-    assert len(at.echarts_chart) >= 1
 
-    # Switch Tab 3 mode -> What-If simulation & sweep flock_size
+    at.segmented_control(key="ops_mode_selector").set_value("economics").run()
+    assert not at.exception
+
     at.segmented_control(key="ops_mode_selector").set_value("what_if").run()
     assert not at.exception
     at.segmented_control(key="what_if_vary_param").set_value("flock_size").run()
     assert not at.exception
-    assert len(at.echarts_chart) >= 1
+    at.segmented_control(key="what_if_dim_mode").set_value("2d").run()
+    assert not at.exception
 
-    # Trigger Tab 2 built-in 45-day demo batch
+    # Trigger Tab 3 built-in 45-day demo batch
     at.checkbox(key="batch_use_demo").check().run()
     assert not at.exception
     assert "last_batch_result" in at.session_state

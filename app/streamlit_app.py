@@ -1,4 +1,4 @@
-"""Streamlit Web Demo for the Chicken Farm Feed Consumption Forecasting System (G3.3, G4.3 & Operational Extensions)."""
+"""Streamlit Web Demo for the Chicken Farm Feed Consumption Forecasting System (G3.3, G4.3 & Smart Farm Ops)."""
 
 from datetime import date
 import json
@@ -20,7 +20,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from src.config import ProjectConfig
 from src.data_generator import BREED_PROFILES, PoultryDataGenerator
-from src.predictor import FeedPredictor
+from src.predictor import FarmHistoryStore, FeedPredictor
 
 SCENARIOS: Dict[str, Dict[str, Any]] = {
     "chick_7d": {
@@ -106,6 +106,12 @@ def load_predictor() -> FeedPredictor:
     return FeedPredictor(config=ProjectConfig())
 
 
+@st.cache_resource
+def load_history_store() -> FarmHistoryStore:
+    """Initialize and cache the local SQLite logbook store."""
+    return FarmHistoryStore(config=ProjectConfig())
+
+
 @st.cache_data
 def load_csv_report(path_str: str) -> pd.DataFrame:
     """Load a CSV report file if present."""
@@ -135,7 +141,7 @@ def get_sample_batch_csv() -> Tuple[pd.DataFrame, bytes]:
 
 @st.cache_data
 def get_default_sample_batch_forecast() -> pd.DataFrame:
-    """Cache predictions on the built-in 45-day sample batch for Tab 3 planning."""
+    """Cache predictions on the built-in 45-day sample batch for Tab 4 planning & economics."""
     predictor = load_predictor()
     sample_df, _ = get_sample_batch_csv()
     return predictor.predict_batch(sample_df)
@@ -147,10 +153,41 @@ def run_cached_what_if(
     vary_param: str,
     values: Tuple[float, ...],
 ) -> pd.DataFrame:
-    """Run and cache What-If sensitivity sweeps so unrelated interactions stay instant."""
+    """Run and cache 1D What-If sensitivity sweeps."""
     predictor = load_predictor()
-    base_record = dict(record_items)
-    return predictor.simulate_what_if(base_record=base_record, vary_param=vary_param, values=list(values))
+    return predictor.simulate_what_if(base_record=dict(record_items), vary_param=vary_param, values=list(values))
+
+
+@st.cache_data
+def run_cached_2d_climate_grid(
+    record_items: Tuple[Tuple[str, Any], ...],
+    temperatures: Tuple[float, ...],
+    humidities: Tuple[float, ...],
+) -> pd.DataFrame:
+    """Run and cache 2D Temperature x Humidity sensitivity heatmap."""
+    predictor = load_predictor()
+    return predictor.simulate_2d_climate_grid(
+        base_record=dict(record_items),
+        temperatures=temperatures,
+        humidities=humidities,
+    )
+
+
+@st.cache_data
+def run_cached_next_days(
+    record_items: Tuple[Tuple[str, Any], ...],
+    horizon_days: int,
+    temp_delta_c: float,
+    humidity_delta_pct: float,
+) -> pd.DataFrame:
+    """Run and cache multi-day recursive forward projection."""
+    predictor = load_predictor()
+    return predictor.forecast_next_days(
+        base_record=dict(record_items),
+        horizon_days=horizon_days,
+        temp_delta_c=temp_delta_c,
+        humidity_delta_pct=humidity_delta_pct,
+    )
 
 
 def _apply_scenario(scenario_key: str) -> None:
@@ -162,11 +199,13 @@ def _apply_scenario(scenario_key: str) -> None:
 
 
 def _init_app_state() -> None:
-    """Initialize default Tab 1 form values and comparison log once."""
+    """Initialize default Tab 1 form values and session state once."""
     if "single_age_days" not in st.session_state:
         _apply_scenario("grower_35d")
     if "forecast_history" not in st.session_state:
         st.session_state["forecast_history"] = []
+    if "multi_barn_ver" not in st.session_state:
+        st.session_state["multi_barn_ver"] = 0
 
 
 def _render_thi_alert_box(result: Dict[str, Any]) -> None:
@@ -268,7 +307,6 @@ def _plot_batch_forecast(batch_df: pd.DataFrame, batch_id: str) -> plt.Figure:
     ordered = batch_df.sort_values("age_days")
     fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(11.5, 6.8), sharex=True)
 
-    # Top subplot: Feed forecast vs biological reference
     ax1.plot(
         ordered["age_days"],
         ordered["predicted_feed_kg"],
@@ -300,7 +338,6 @@ def _plot_batch_forecast(batch_df: pd.DataFrame, batch_id: str) -> plt.Figure:
     ax1.grid(True, linestyle="--", alpha=0.45)
     ax1.legend(loc="upper left", fontsize=9)
 
-    # Bottom subplot: Temperature & THI with alert thresholds
     ax2.plot(
         ordered["age_days"],
         ordered["thi"],
@@ -387,19 +424,20 @@ def render_sidebar(predictor: FeedPredictor) -> None:
         )
 
         st.divider()
-        st.subheader("📖 Hướng dẫn nhanh")
+        st.subheader("📖 Hướng dẫn nhanh (5 Tab)")
         st.markdown(
             """
-            1. **Tab 1 (Đơn lẻ):** Dự báo theo ngày, lưu nhật ký so sánh nhiều chuồng.
-            2. **Tab 2 (Hàng loạt):** Upload CSV dự báo trọn lứa 45 ngày.
-            3. **Tab 3 (Vận hành):** Tính số bao 25kg/chi phí VNĐ, phát hiện bỏ ăn & mô phỏng What-If.
-            4. **Tab 4 (Hiệu năng):** Chỉ số tập Test (G4.1), SHAP & lỗi (G4.2), 16 biểu đồ 300 dpi.
+            1. **Đơn lẻ:** Dự báo ngày, xuất phiếu lệnh & lưu nhật ký SQLite.
+            2. **Đa chuồng:** Sửa trực tiếp 5 chuồng `BARN_A–E` cùng lúc.
+            3. **Hàng loạt CSV:** Upload file dự báo trọn lứa 45 ngày.
+            4. **Kho, Kinh tế & What-If:** Kế hoạch bao cám, Dự báo 7d + Silo, Giám sát FCR, Lợi nhuận & Heatmap 2D.
+            5. **Hiệu năng & EDA:** Chỉ số Test (G4.1), SHAP & 16 biểu đồ 300 dpi.
             """
         )
 
 
-def render_tab_single(predictor: FeedPredictor) -> None:
-    """Render Tab 1: Single-day & single-barn interactive prediction with session history comparison."""
+def render_tab_single(predictor: FeedPredictor, history_store: FarmHistoryStore) -> None:
+    """Render Tab 1: Single-day forecast, printable directive, and persistent SQLite logbook."""
     _init_app_state()
 
     st.subheader("🎯 Dự báo lượng thức ăn tiêu thụ theo ngày & chuồng nuôi")
@@ -477,11 +515,12 @@ def render_tab_single(predictor: FeedPredictor) -> None:
     st.session_state["last_single_record"] = record
     st.session_state["last_single_result"] = result
 
+    phase_info = predictor.classify_feed_phase(int(age_days))
     quick_logistics = predictor.plan_feed_logistics(
         total_feed_kg=result["predicted_feed_kg"],
         flock_size=int(flock_size),
         bag_weight_kg=25.0,
-        price_per_kg_vnd=13500.0,
+        price_per_kg_vnd=phase_info["default_price_vnd"],
         safety_buffer_pct=5.0,
     )
 
@@ -515,9 +554,9 @@ def render_tab_single(predictor: FeedPredictor) -> None:
         _render_thi_alert_box(result)
 
         st.info(
-            f"**Quy đổi nhanh cấp cám hôm nay (kèm 5% dự phòng):** Cần **{quick_logistics['bags_needed']} bao 25 kg** "
+            f"**{phase_info['phase_label']}** — Kèm 5% dự phòng cần **{quick_logistics['bags_needed']} bao 25 kg** "
             f"({quick_logistics['planned_feed_kg']:,.1f} kg) • Ước tính **{quick_logistics['estimated_cost_million_vnd']:.2f} triệu VNĐ** "
-            "*(tạm tính 13.500 đ/kg — tùy chỉnh chi tiết ở Tab 3)*.",
+            f"({phase_info['default_price_vnd']:,.0f} đ/kg).",
             icon=":material/inventory_2:",
         )
 
@@ -535,46 +574,54 @@ def render_tab_single(predictor: FeedPredictor) -> None:
         )
         plt.close(fig)
 
+        feeding_order_md = predictor.build_daily_feeding_order_markdown(record, result, quick_logistics)
         with st.container(horizontal=True, vertical_alignment="center"):
-            if st.button("📌 Lưu vào nhật ký so sánh chuồng", key="btn_save_history", type="primary"):
-                st.session_state["forecast_history"].append(
-                    {
-                        "Ngày": str(forecast_date),
-                        "Chuồng": barn_id,
-                        "Giống": breed,
-                        "Tuổi (ngày)": int(age_days),
-                        "Đàn (con)": int(flock_size),
-                        "Nhiệt độ (°C)": float(temperature_c),
-                        "Độ ẩm (%)": float(humidity_pct),
-                        "THI": result["thi"],
-                        "Cảnh báo THI": result["thi_level"],
-                        "Dự báo (kg)": result["predicted_feed_kg"],
-                        "Bao 25kg (+5%)": quick_logistics["bags_needed"],
-                        "Định mức (g/con)": result["feed_per_bird_g"],
-                    }
-                )
-            if st.session_state["forecast_history"]:
-                if st.button("🗑️ Xóa nhật ký", key="btn_clear_history"):
-                    st.session_state["forecast_history"] = []
-                    st.rerun()
+            if st.button("📌 Lưu vào Nhật ký (SQLite)", key="btn_save_history", type="primary"):
+                entry = {
+                    "Ngày": str(forecast_date),
+                    "Chuồng": barn_id,
+                    "Giống": breed,
+                    "Tuổi (ngày)": int(age_days),
+                    "Đàn (con)": int(flock_size),
+                    "Nhiệt độ (°C)": float(temperature_c),
+                    "Độ ẩm (%)": float(humidity_pct),
+                    "THI": result["thi"],
+                    "Cảnh báo THI": result["thi_level"],
+                    "Dự báo (kg)": result["predicted_feed_kg"],
+                    "Bao 25kg (+5%)": quick_logistics["bags_needed"],
+                    "Định mức (g/con)": result["feed_per_bird_g"],
+                }
+                st.session_state["forecast_history"].append(entry)
+                history_store.add_entry(entry)
+            st.download_button(
+                "📄 Xuất Phiếu Lệnh Cho Ăn (.md)",
+                data=feeding_order_md.encode("utf-8-sig"),
+                file_name=f"phieu_lenh_cap_cam_{barn_id}_{forecast_date}.md",
+                mime="text/markdown",
+                key="dl_feeding_order_md",
+            )
 
-        if st.session_state["forecast_history"]:
-            hist_df = pd.DataFrame(st.session_state["forecast_history"])
-            st.markdown("##### 🗂️ Nhật ký so sánh các chuồng / kịch bản đã lưu")
+        db_hist_df = history_store.list_entries(limit=100)
+        if not db_hist_df.empty:
+            st.markdown("##### 🗂️ Sổ nhật ký dự báo đã lưu (Lưu bền vững trong SQLite)")
             st.dataframe(
-                hist_df,
+                db_hist_df,
                 width="stretch",
                 hide_index=True,
-                alt="Bảng nhật ký so sánh lượng thức ăn dự báo giữa các chuồng hoặc kịch bản đã lưu",
+                alt="Bảng sổ nhật ký dự báo lượng thức ăn giữa các chuồng và kịch bản đã lưu trong SQLite",
             )
-            hist_csv = hist_df.to_csv(index=False).encode("utf-8-sig")
-            st.download_button(
-                "📤 Tải nhật ký so sánh (.csv)",
-                data=hist_csv,
-                file_name="barn_comparison_history.csv",
-                mime="text/csv",
-                key="dl_history_csv",
-            )
+            with st.container(horizontal=True, vertical_alignment="center"):
+                st.download_button(
+                    "📤 Tải toàn bộ nhật ký (.csv)",
+                    data=db_hist_df.to_csv(index=False).encode("utf-8-sig"),
+                    file_name="barn_comparison_history.csv",
+                    mime="text/csv",
+                    key="dl_history_csv",
+                )
+                if st.button("🗑️ Xóa toàn bộ nhật ký", key="btn_clear_history"):
+                    history_store.clear_all()
+                    st.session_state["forecast_history"] = []
+                    st.rerun()
 
         with st.expander("🔍 Xem chi tiết 19 đặc trưng đầu vào đã trích xuất (Train-Serving Consistency)"):
             feat_df = pd.DataFrame(
@@ -588,8 +635,180 @@ def render_tab_single(predictor: FeedPredictor) -> None:
             )
 
 
+def render_tab_multi_barn(predictor: FeedPredictor) -> None:
+    """Render Tab 2: Live 5-barn farm command center with editable data table and ECharts summary."""
+    _init_app_state()
+    st.subheader("🏘️ Tổng quan Đa chuồng — Điều phối cấp cám toàn trại (`BARN_A` → `BARN_E`)")
+    st.caption(
+        "Chỉnh sửa trực tiếp số lượng đàn, tuổi gà, giống hoặc nhiệt độ – độ ẩm của từng chuồng trong bảng bên dưới; "
+        "hệ thống tự động tính lại ngay lượng cám, số bao 25 kg và cảnh báo THI cho cả trang trại."
+    )
+
+    with st.container(border=True):
+        c1, c2, c3, c4 = st.columns([0.85, 0.95, 0.95, 1.0], vertical_alignment="bottom")
+        bag_w = c1.selectbox(
+            "Quy cách bao",
+            options=[25, 50],
+            format_func=lambda v: f"Bao {v} kg",
+            key="mb_bag_weight",
+        )
+        avg_price = c2.number_input(
+            "Giá cám TB (VNĐ/kg)",
+            min_value=5000,
+            max_value=30000,
+            value=13500,
+            step=500,
+            key="mb_price_vnd",
+        )
+        buf_pct = c3.slider(
+            "Dự phòng an toàn (%)",
+            min_value=0,
+            max_value=20,
+            value=5,
+            step=1,
+            key="mb_buffer_pct",
+        )
+        if c4.button("🔄 Khôi phục mẫu 5 chuồng", key="btn_mb_reset", width="stretch"):
+            st.session_state["multi_barn_ver"] += 1
+            st.rerun()
+
+    base_barns_df = predictor.create_default_multi_barn_df()
+    editor_key = f"multi_barn_editor_{st.session_state['multi_barn_ver']}"
+    edited_barns_df = st.data_editor(
+        base_barns_df,
+        key=editor_key,
+        num_rows="fixed",
+        hide_index=True,
+        width="stretch",
+        disabled=["date", "barn_id"],
+        column_config={
+            "date": st.column_config.TextColumn("Ngày"),
+            "barn_id": st.column_config.TextColumn("Chuồng", pinned=True),
+            "breed": st.column_config.SelectboxColumn("Giống gà", options=list(BREED_PROFILES.keys()), required=True),
+            "age_days": st.column_config.NumberColumn("Tuổi (ngày)", min_value=1, max_value=60, step=1, format="%d"),
+            "flock_size": st.column_config.NumberColumn("Quy mô đàn", min_value=100, max_value=50000, step=100, format="%d"),
+            "mortality_count": st.column_config.NumberColumn("Hao hụt", min_value=0, max_value=1000, step=1, format="%d"),
+            "avg_weight_g": st.column_config.NumberColumn("Trọng lượng TB (g)", min_value=35.0, max_value=5000.0, step=10.0, format="%.1f"),
+            "prev_avg_weight_g": st.column_config.NumberColumn("TL hôm qua (g)", min_value=30.0, max_value=5000.0, step=10.0, format="%.1f"),
+            "temperature_c": st.column_config.NumberColumn("Nhiệt độ (°C)", min_value=10.0, max_value=45.0, step=0.5, format="%.1f"),
+            "humidity_pct": st.column_config.NumberColumn("Độ ẩm (%)", min_value=20.0, max_value=100.0, step=1.0, format="%.1f"),
+            "lighting_hours": st.column_config.NumberColumn("Chiếu sáng (h)", min_value=0.0, max_value=24.0, step=0.5, format="%.1f"),
+            "feed_lag_1": st.column_config.NumberColumn("Cám hôm qua (kg)", min_value=0.0, max_value=5000.0, step=10.0, format="%.1f"),
+            "feed_rolling_mean_3d": st.column_config.NumberColumn("TB 3 ngày (kg)", min_value=0.0, max_value=5000.0, step=10.0, format="%.1f"),
+        },
+        alt="Bảng thông số có thể chỉnh sửa cho 5 chuồng nuôi đang hoạt động từ BARN_A đến BARN_E",
+    )
+
+    try:
+        farm_out = predictor.predict_multi_barn_today(
+            edited_barns_df,
+            bag_weight_kg=float(bag_w),
+            price_per_kg_vnd=float(avg_price),
+            safety_buffer_pct=float(buf_pct),
+        )
+    except ValueError as exc:
+        st.error(f"Thông số chuồng vừa chỉnh sửa chưa hợp lệ: {exc}")
+        return
+
+    res_df = farm_out["barns_df"]
+    fsum = farm_out["summary"]
+
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("Tổng đàn toàn trại", f"{fsum['total_birds']:,} con", delta=f"{fsum['num_barns']} chuồng đang nuôi", delta_color="off", border=True, height="stretch")
+    k2.metric("Tổng cám hôm nay", f"{fsum['total_predicted_kg']:,.1f} kg", delta=f"Kèm dự phòng: {fsum['total_planned_kg']:,.1f} kg", delta_color="off", border=True, height="stretch")
+    k3.metric(f"Tổng số bao ({int(bag_w)} kg)", f"{fsum['total_bags']:,} bao", delta=f"Ước tính {fsum['total_cost_million_vnd']:,.2f} triệu đ", delta_color="off", border=True, height="stretch")
+    k4.metric(
+        "Chuồng cảnh báo THI (≥72)",
+        f"{fsum['alert_barns']} / {fsum['num_barns']} chuồng",
+        delta=f"{fsum['danger_barns']} chuồng Stress TB/Nguy hiểm (≥78)",
+        delta_color="inverse",
+        border=True,
+        height="stretch",
+    )
+
+    hot_barns = res_df[res_df["thi"] >= float(predictor.config.thi_thresholds["alert_max"])]
+    if not hot_barns.empty:
+        hot_list = ", ".join(f"{r['barn_id']} (THI {r['thi']:.1f})" for _, r in hot_barns.iterrows())
+        st.warning(
+            f"**Cảnh báo vi khí hậu toàn trại:** Các chuồng đang chịu Stress nhiệt mức Trung bình/Nguy hiểm: **{hot_list}**. "
+            "Cần bật tăng cường giàn làm mát (cooling pad) và bổ sung điện giải ngay.",
+            icon=":material/thermostat:",
+        )
+
+    chart_df = res_df[["barn_id", "predicted_feed_kg", "reference_feed_kg", "thi"]].copy()
+    st.echarts_chart(
+        {
+            "tooltip": {"trigger": "axis"},
+            "legend": {"top": 0},
+            "dataset": {"source": chart_df},
+            "xAxis": {"type": "category"},
+            "yAxis": [
+                {"type": "value", "name": "Lượng cám (kg)"},
+                {"type": "value", "name": "Chỉ số THI"},
+            ],
+            "series": [
+                {
+                    "type": "bar",
+                    "name": "Dự báo AI (kg)",
+                    "yAxisIndex": 0,
+                    "encode": {"x": "barn_id", "y": "predicted_feed_kg"},
+                    "itemStyle": {"color": "#2a9d8f"},
+                },
+                {
+                    "type": "bar",
+                    "name": "Chuẩn giống (kg)",
+                    "yAxisIndex": 0,
+                    "encode": {"x": "barn_id", "y": "reference_feed_kg"},
+                    "itemStyle": {"color": "#1b365d"},
+                },
+                {
+                    "type": "line",
+                    "name": "Chỉ số THI",
+                    "yAxisIndex": 1,
+                    "smooth": True,
+                    "encode": {"x": "barn_id", "y": "thi"},
+                    "itemStyle": {"color": "#e76f51"},
+                },
+            ],
+        },
+        height=360,
+        key="echarts_multi_barn",
+        alt="Biểu đồ so sánh lượng thức ăn dự báo AI, chuẩn giống và chỉ số THI giữa 5 chuồng BARN_A đến BARN_E",
+    )
+
+    show_cols = [
+        "barn_id",
+        "breed",
+        "age_days",
+        "feed_phase",
+        "flock_size",
+        "predicted_feed_kg",
+        "planned_feed_kg",
+        "bags_needed",
+        "feed_per_bird_g",
+        "thi",
+        "thi_level",
+        "estimated_cost_vnd",
+    ]
+    st.markdown("#### 📋 Bảng lệnh phân bổ cám & cảnh báo từng chuồng")
+    st.dataframe(
+        res_df[show_cols],
+        width="stretch",
+        hide_index=True,
+        alt="Bảng kết quả dự báo, số bao 25kg và cảnh báo THI chi tiết từng chuồng toàn trang trại",
+    )
+    st.download_button(
+        "📤 Tải lệnh cấp cám toàn trại hôm nay (.csv)",
+        data=res_df.to_csv(index=False).encode("utf-8-sig"),
+        file_name="multi_barn_daily_feeding_plan.csv",
+        mime="text/csv",
+        type="primary",
+        key="dl_multi_barn_csv",
+    )
+
+
 def render_tab_batch(predictor: FeedPredictor) -> None:
-    """Render Tab 2: Batch CSV upload & multi-day forecasting."""
+    """Render Tab 3: Batch CSV upload & multi-day forecasting."""
     st.subheader("📂 Dự báo hàng loạt từ tệp CSV (Theo lứa / Nhiều chuồng)")
     sample_df, sample_csv_bytes = get_sample_batch_csv()
 
@@ -717,8 +936,33 @@ def render_tab_batch(predictor: FeedPredictor) -> None:
     )
 
 
+def _get_base_single_record(predictor: FeedPredictor) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """Return latest Tab 1 record + prediction or fallback grower_35d scenario."""
+    last_record = st.session_state.get("last_single_record")
+    last_single = st.session_state.get("last_single_result")
+    if not last_record or not last_single:
+        _init_app_state()
+        last_record = {
+            "date": pd.Timestamp(SCENARIOS["grower_35d"]["date"]),
+            "barn_id": SCENARIOS["grower_35d"]["barn_id"],
+            "breed": SCENARIOS["grower_35d"]["breed"],
+            "age_days": SCENARIOS["grower_35d"]["age_days"],
+            "flock_size": SCENARIOS["grower_35d"]["flock_size"],
+            "mortality_count": SCENARIOS["grower_35d"]["mortality_count"],
+            "avg_weight_g": SCENARIOS["grower_35d"]["avg_weight_g"],
+            "prev_avg_weight_g": SCENARIOS["grower_35d"]["prev_avg_weight_g"],
+            "temperature_c": SCENARIOS["grower_35d"]["temperature_c"],
+            "humidity_pct": SCENARIOS["grower_35d"]["humidity_pct"],
+            "lighting_hours": SCENARIOS["grower_35d"]["lighting_hours"],
+            "feed_lag_1": SCENARIOS["grower_35d"]["feed_lag_1"],
+            "feed_rolling_mean_3d": SCENARIOS["grower_35d"]["feed_rolling_mean_3d"],
+        }
+        last_single = predictor.predict_single(last_record)
+    return last_record, last_single
+
+
 def _render_ops_logistics(predictor: FeedPredictor) -> None:
-    """Sub-view 1 of Tab 3: Feed warehouse logistics, 25kg/50kg bag planner, cost & weekly schedule."""
+    """Sub-view 1 of Tab 4: Feed warehouse logistics, 25kg/50kg bag planner, cost & weekly schedule."""
     st.markdown("#### 📦 Lập kế hoạch nhập cám, quy đổi số bao & dự trù chi phí")
 
     has_uploaded_batch = "last_batch_result" in st.session_state and not st.session_state["last_batch_result"].empty
@@ -728,9 +972,7 @@ def _render_ops_logistics(predictor: FeedPredictor) -> None:
         else get_default_sample_batch_forecast()
     )
     batch_name = st.session_state.get("last_batch_name", "Dữ liệu mẫu chuẩn 45 ngày (DEMO_BATCH_01)")
-
-    last_single = st.session_state.get("last_single_result")
-    last_record = st.session_state.get("last_single_record")
+    last_record, last_single = _get_base_single_record(predictor)
 
     with st.container(border=True):
         c1, c2, c3, c4 = st.columns([1.4, 0.8, 0.9, 0.9])
@@ -766,7 +1008,7 @@ def _render_ops_logistics(predictor: FeedPredictor) -> None:
             help="Khuyến nghị 5–7% cho giai đoạn cuối lứa ăn nhiều (Mục 5.2 báo cáo).",
         )
 
-    if source_mode == "single_1d" and last_single and last_record:
+    if source_mode == "single_1d":
         total_kg = float(last_single["predicted_feed_kg"])
         flock_size = int(last_record["flock_size"])
         schedule_source = None
@@ -878,8 +1120,7 @@ def _render_ops_logistics(predictor: FeedPredictor) -> None:
                     "stress_days": "Ngày Stress",
                 }
             )
-            drop_cols = [c for c in ("week_num",) if c in show_df.columns]
-            clean_show = show_df.drop(columns=drop_cols)
+            clean_show = show_df.drop(columns=[c for c in ("week_num",) if c in show_df.columns])
             st.dataframe(
                 clean_show,
                 width="stretch",
@@ -895,35 +1136,127 @@ def _render_ops_logistics(predictor: FeedPredictor) -> None:
             )
 
 
+def _render_ops_forecast_silo(predictor: FeedPredictor) -> None:
+    """Sub-view 2 of Tab 4: 3–14 day forward recursive projection, feed phase transition & Silo runway."""
+    st.markdown("#### 📅 Dự báo chuỗi ngày tới & Đếm ngược tồn kho Silo")
+    st.caption(
+        "Kết hợp tăng trưởng sinh học Gompertz, dự báo xu hướng thời tiết và dự báo đệ quy theo từng ngày "
+        "để cảnh báo thời điểm Silo cạn cám và tự động chuyển đổi giai đoạn cám (Starter → Grower → Finisher)."
+    )
+
+    last_record, _ = _get_base_single_record(predictor)
+    st.caption(
+        f"Điểm xuất phát (từ Tab 1): Chuồng `{last_record['barn_id']}` | `{last_record['breed']}` | "
+        f"Tuổi `{last_record['age_days']}` ngày | `{int(last_record['flock_size']):,}` con | "
+        f"`{last_record['temperature_c']}°C`."
+    )
+
+    with st.container(border=True):
+        c1, c2, c3, c4, c5 = st.columns([0.9, 0.9, 0.9, 1.1, 0.9])
+        horizon_days = c1.slider("Số ngày dự báo tới", min_value=3, max_value=14, value=7, step=1, key="silo_horizon")
+        temp_delta = c2.number_input("Xu hướng nhiệt (°C)", min_value=-10.0, max_value=12.0, value=2.5, step=0.5, key="silo_temp_delta", help="Mức tăng/giảm nhiệt độ dự kiến cuối chu kỳ dự báo.")
+        hum_delta = c3.number_input("Xu hướng ẩm (%)", min_value=-25.0, max_value=25.0, value=4.0, step=1.0, key="silo_hum_delta")
+        silo_stock_kg = c4.number_input("Tồn kho Silo hiện tại (kg)", min_value=0.0, max_value=50000.0, value=8500.0, step=250.0, key="silo_stock_kg")
+        lead_days = c5.number_input("Thời gian giao cám (ngày)", min_value=1, max_value=7, value=2, step=1, key="silo_lead_days")
+
+    serializable_record = tuple(sorted((k, str(v) if k == "date" else v) for k, v in last_record.items()))
+    fwd_df = run_cached_next_days(
+        serializable_record,
+        horizon_days=int(horizon_days),
+        temp_delta_c=float(temp_delta),
+        humidity_delta_pct=float(hum_delta),
+    )
+    silo_info = predictor.evaluate_silo_runway(
+        silo_stock_kg=float(silo_stock_kg),
+        forecast_df=fwd_df,
+        reorder_lead_days=int(lead_days),
+    )
+    full_df = silo_info["forecast_with_silo_df"]
+
+    if silo_info["need_reorder_now"]:
+        depl_str = f"vào ngày **{silo_info['depletion_date']}**" if silo_info["depletion_date"] else "rất gần ngưỡng đặt hàng"
+        st.error(
+            f"**CẦN ĐẶT XE CÁM NGAY!** Tồn kho Silo ({silo_stock_kg:,.0f} kg) chỉ đủ dùng thêm **{silo_info['days_remaining']} ngày** "
+            f"(dự kiến cạn {depl_str}), trong khi thời gian giao hàng là {int(lead_days)} ngày. "
+            f"Đề xuất nhập bổ sung tối thiểu **{silo_info['recommended_order_kg']:,.0f} kg** ({silo_info['recommended_bags_25kg']:,} bao 25 kg).",
+            icon=":material/local_shipping:",
+        )
+    else:
+        st.success(
+            f"Tồn kho Silo đang an toàn cho toàn bộ chu kỳ **{int(horizon_days)} ngày tới** "
+            f"(ước tính đủ dùng khoảng **{silo_info['days_remaining']} ngày**).",
+            icon=":material/inventory:",
+        )
+
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric(f"Tổng cám {int(horizon_days)} ngày tới", f"{silo_info['total_horizon_feed_kg']:,.1f} kg", delta=f"~{int(np.ceil(silo_info['total_horizon_feed_kg'] / 25)):,} bao 25kg", delta_color="off", border=True, height="stretch")
+    k2.metric("Số ngày Silo còn đáp ứng", f"{silo_info['days_remaining']} ngày", delta="Đặt ngay" if silo_info["need_reorder_now"] else "An toàn", delta_color="inverse" if silo_info["need_reorder_now"] else "normal", border=True, height="stretch")
+    k3.metric("Đề xuất đặt thêm (+5%)", f"{silo_info['recommended_order_kg']:,.1f} kg", delta=f"{silo_info['recommended_bags_25kg']:,} bao 25 kg", delta_color="off", border=True, height="stretch")
+    k4.metric("Giai đoạn cám kết thúc", str(full_df["feed_phase"].iloc[-1]).split(" ")[0], delta=f"Ngày tuổi {int(full_df['age_days'].iloc[-1])}", delta_color="off", border=True, height="stretch")
+
+    st.echarts_chart(
+        {
+            "tooltip": {"trigger": "axis"},
+            "legend": {"top": 0},
+            "dataset": {"source": full_df[["date", "predicted_feed_kg", "silo_balance_kg"]]},
+            "xAxis": {"type": "category"},
+            "yAxis": [
+                {"type": "value", "name": "Cám ăn mỗi ngày (kg)"},
+                {"type": "value", "name": "Tồn kho Silo (kg)"},
+            ],
+            "series": [
+                {
+                    "type": "bar",
+                    "name": "Cám dự báo ngày (kg)",
+                    "yAxisIndex": 0,
+                    "encode": {"x": "date", "y": "predicted_feed_kg"},
+                    "itemStyle": {"color": "#2a9d8f"},
+                },
+                {
+                    "type": "line",
+                    "name": "Tồn kho Silo còn lại (kg)",
+                    "yAxisIndex": 1,
+                    "smooth": True,
+                    "encode": {"x": "date", "y": "silo_balance_kg"},
+                    "itemStyle": {"color": "#e76f51"},
+                },
+            ],
+        },
+        height=360,
+        key="echarts_silo_runway",
+        alt=f"Biểu đồ dự báo nhu cầu thức ăn {int(horizon_days)} ngày tới và đường suy giảm tồn kho Silo theo từng ngày",
+    )
+
+    disp_cols = [
+        "date",
+        "age_days",
+        "feed_phase",
+        "flock_size",
+        "avg_weight_g",
+        "temperature_c",
+        "thi",
+        "thi_level",
+        "predicted_feed_kg",
+        "bags_25kg",
+        "silo_balance_kg",
+    ]
+    st.dataframe(
+        full_df[disp_cols],
+        width="stretch",
+        hide_index=True,
+        alt="Bảng chi tiết dự báo chuỗi ngày tới, chuyển giai đoạn cám và số dư tồn kho Silo cuối mỗi ngày",
+    )
+
+
 def _render_ops_anomaly(predictor: FeedPredictor) -> None:
-    """Sub-view 2 of Tab 3: Actual vs AI forecast anomaly detection & daily FCR check."""
+    """Sub-view 3 of Tab 4: Actual vs AI forecast anomaly detection & daily FCR check."""
     st.markdown("#### 🩺 Giám sát bất thường lượng ăn thực tế & Ước lượng FCR ngày")
     st.caption(
         "Nhập lượng cám thực tế trang trại đã cho đàn ăn hôm nay để đối chiếu với dự báo AI, "
         "phát hiện sớm dấu hiệu bỏ ăn do bệnh, tắc máng/nước uống hoặc stress nhiệt."
     )
 
-    last_single = st.session_state.get("last_single_result")
-    last_record = st.session_state.get("last_single_record")
-    if not last_single or not last_record:
-        _init_app_state()
-        last_record = {
-            "date": pd.Timestamp(SCENARIOS["grower_35d"]["date"]),
-            "barn_id": SCENARIOS["grower_35d"]["barn_id"],
-            "breed": SCENARIOS["grower_35d"]["breed"],
-            "age_days": SCENARIOS["grower_35d"]["age_days"],
-            "flock_size": SCENARIOS["grower_35d"]["flock_size"],
-            "mortality_count": SCENARIOS["grower_35d"]["mortality_count"],
-            "avg_weight_g": SCENARIOS["grower_35d"]["avg_weight_g"],
-            "prev_avg_weight_g": SCENARIOS["grower_35d"]["prev_avg_weight_g"],
-            "temperature_c": SCENARIOS["grower_35d"]["temperature_c"],
-            "humidity_pct": SCENARIOS["grower_35d"]["humidity_pct"],
-            "lighting_hours": SCENARIOS["grower_35d"]["lighting_hours"],
-            "feed_lag_1": SCENARIOS["grower_35d"]["feed_lag_1"],
-            "feed_rolling_mean_3d": SCENARIOS["grower_35d"]["feed_rolling_mean_3d"],
-        }
-        last_single = predictor.predict_single(last_record)
-
+    last_record, last_single = _get_base_single_record(predictor)
     ai_pred_kg = float(last_single["predicted_feed_kg"])
     ref_kg = float(last_single["reference_feed_kg"])
     flock_size = int(last_record["flock_size"])
@@ -1004,142 +1337,278 @@ def _render_ops_anomaly(predictor: FeedPredictor) -> None:
     )
 
 
-def _render_ops_what_if(predictor: FeedPredictor) -> None:
-    """Sub-view 3 of Tab 3: Interactive What-If sensitivity analysis on temp, humidity, or flock size."""
-    st.markdown("#### 🌡️ Phân tích độ nhạy kịch bản What-If")
-    st.caption(
-        "Giữ nguyên các điều kiện hiện tại ở Tab 1 và thay đổi liên tục một yếu tố môi trường hoặc quy mô đàn "
-        "để quan sát điểm bẻ gãy giảm ăn do stress nhiệt (THI) hay quy mô chuồng."
+def _render_ops_economics(predictor: FeedPredictor) -> None:
+    """Sub-view 4 of Tab 4: Whole-batch FCR, tiered phase feed cost & net profit simulator."""
+    st.markdown("#### 💰 Mô phỏng Kinh tế, FCR Toàn lứa & Điểm hòa vốn")
+
+    has_uploaded_batch = "last_batch_result" in st.session_state and not st.session_state["last_batch_result"].empty
+    batch_df = (
+        st.session_state["last_batch_result"]
+        if has_uploaded_batch
+        else get_default_sample_batch_forecast()
+    )
+    batch_name = st.session_state.get("last_batch_name", "Dữ liệu mẫu 45 ngày (DEMO_BATCH_01)")
+    st.caption(f"Đang phân tích hiệu quả kinh tế trên lứa nuôi: **`{batch_name}`** (`{len(batch_df)}` ngày).")
+
+    with st.container(border=True):
+        c1, c2, c3, c4, c5, c6 = st.columns(6)
+        starter_p = c1.number_input("Giá Starter (đ/kg)", min_value=8000, max_value=30000, value=15000, step=500, key="econ_starter")
+        grower_p = c2.number_input("Giá Grower (đ/kg)", min_value=8000, max_value=30000, value=13800, step=500, key="econ_grower")
+        finisher_p = c3.number_input("Giá Finisher (đ/kg)", min_value=8000, max_value=30000, value=12800, step=500, key="econ_finisher")
+        live_p = c4.number_input("Giá gà hơi (đ/kg)", min_value=25000, max_value=90000, value=52000, step=1000, key="econ_live_price")
+        chick_p = c5.number_input("Con giống (đ/con)", min_value=5000, max_value=35000, value=16000, step=1000, key="econ_chick_price")
+        overhead_p = c6.number_input("Thuốc/điện (đ/con)", min_value=2000, max_value=30000, value=14000, step=1000, key="econ_overhead")
+
+    econ = predictor.analyze_batch_economics(
+        batch_df=batch_df,
+        starter_price_vnd=float(starter_p),
+        grower_price_vnd=float(grower_p),
+        finisher_price_vnd=float(finisher_p),
+        live_chicken_price_vnd=float(live_p),
+        chick_price_vnd=float(chick_p),
+        overhead_per_bird_vnd=float(overhead_p),
     )
 
-    last_record = st.session_state.get("last_single_record")
-    if not last_record:
-        last_record = {
-            "date": pd.Timestamp(SCENARIOS["grower_35d"]["date"]),
-            "barn_id": SCENARIOS["grower_35d"]["barn_id"],
-            "breed": SCENARIOS["grower_35d"]["breed"],
-            "age_days": SCENARIOS["grower_35d"]["age_days"],
-            "flock_size": SCENARIOS["grower_35d"]["flock_size"],
-            "mortality_count": SCENARIOS["grower_35d"]["mortality_count"],
-            "avg_weight_g": SCENARIOS["grower_35d"]["avg_weight_g"],
-            "prev_avg_weight_g": SCENARIOS["grower_35d"]["prev_avg_weight_g"],
-            "temperature_c": SCENARIOS["grower_35d"]["temperature_c"],
-            "humidity_pct": SCENARIOS["grower_35d"]["humidity_pct"],
-            "lighting_hours": SCENARIOS["grower_35d"]["lighting_hours"],
-            "feed_lag_1": SCENARIOS["grower_35d"]["feed_lag_1"],
-            "feed_rolling_mean_3d": SCENARIOS["grower_35d"]["feed_rolling_mean_3d"],
-        }
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("FCR toàn lứa (ước tính)", f"{econ['batch_fcr']:.3f}", delta=f"Xuất {econ['total_live_weight_kg']:,.0f} kg hơi", delta_color="off", border=True, height="stretch")
+    k2.metric("Tổng chi phí cám", f"{econ['total_feed_cost_million_vnd']:,.2f} triệu đ", delta=f"{econ['feed_cost_per_kg_live_vnd']:,.0f} đ cám/kg hơi", delta_color="off", border=True, height="stretch")
+    k3.metric("Doanh thu xuất chuồng", f"{econ['total_revenue_million_vnd']:,.2f} triệu đ", delta=f"{econ['harvest_birds']:,} con ({econ['survival_rate_pct']:.1f}% sống)", delta_color="off", border=True, height="stretch")
+    k4.metric("Lợi nhuận ròng ước tính", f"{econ['net_profit_million_vnd']:+,.2f} triệu đ", delta=f"Biên LN: {econ['profit_margin_pct']:.1f}%", border=True, height="stretch")
 
-    param_labels = {
-        "temperature_c": "Nhiệt độ chuồng (°C): 16°C → 40°C",
-        "humidity_pct": "Độ ẩm chuồng (%): 40% → 95%",
-        "flock_size": "Quy mô đàn (con): 5.000 → 18.000 con",
-    }
-    vary_param = st.segmented_control(
-        "Chọn yếu tố cần mô phỏng độ nhạy:",
-        options=list(param_labels.keys()),
-        default="temperature_c",
-        required=True,
-        format_func=lambda k: param_labels[k],
-        key="what_if_vary_param",
-    )
-
-    if vary_param == "temperature_c":
-        sweep_vals = tuple(float(x) for x in range(16, 42, 2))
-        x_label = "Nhiệt độ (°C)"
-    elif vary_param == "humidity_pct":
-        sweep_vals = tuple(float(x) for x in range(40, 100, 5))
-        x_label = "Độ ẩm (%)"
-    else:
-        sweep_vals = tuple(float(x) for x in range(5000, 19000, 1000))
-        x_label = "Quy mô đàn (con)"
-
-    serializable_record = tuple(
-        sorted(
-            (k, str(v) if k == "date" else v)
-            for k, v in last_record.items()
+    st.space("small")
+    chart_c, tbl_c = st.columns([1.15, 1.0], gap="large")
+    with chart_c:
+        fin_df = pd.DataFrame(
+            {
+                "Hạng mục": ["Tiền cám (3 giai đoạn)", "Con giống", "Thuốc & Vận hành", "Lợi nhuận ròng"],
+                "Giá trị (triệu VNĐ)": [
+                    econ["total_feed_cost_million_vnd"],
+                    econ["chick_cost_million_vnd"],
+                    econ["overhead_cost_million_vnd"],
+                    econ["net_profit_million_vnd"],
+                ],
+            }
         )
+        st.echarts_chart(
+            {
+                "tooltip": {"trigger": "axis"},
+                "dataset": {"source": fin_df},
+                "xAxis": {"type": "category"},
+                "yAxis": {"type": "value", "name": "Triệu VNĐ"},
+                "series": [
+                    {
+                        "type": "bar",
+                        "name": "Giá trị (triệu VNĐ)",
+                        "encode": {"x": "Hạng mục", "y": "Giá trị (triệu VNĐ)"},
+                        "barMaxWidth": 58,
+                        "label": {"show": True, "position": "top"},
+                        "itemStyle": {"color": "#2a9d8f"},
+                    }
+                ],
+            },
+            height=340,
+            key="echarts_batch_economics",
+            alt="Biểu đồ cơ cấu chi phí tiền cám, con giống, chi phí vận hành và lợi nhuận ròng của lứa nuôi",
+        )
+    with tbl_c:
+        st.markdown("##### 📋 Phân rã tiêu thụ & chi phí theo 3 giai đoạn cám")
+        phase_show = econ["phase_breakdown"][["phase_label", "num_days", "total_feed_kg", "bags_25kg", "cost_million_vnd"]].rename(
+            columns={
+                "phase_label": "Giai đoạn cám",
+                "num_days": "Số ngày",
+                "total_feed_kg": "Tổng cám (kg)",
+                "bags_25kg": "Số bao 25kg",
+                "cost_million_vnd": "Chi phí (triệu đ)",
+            }
+        )
+        st.dataframe(
+            phase_show,
+            width="stretch",
+            hide_index=True,
+            alt="Bảng tổng hợp sản lượng, số bao 25kg và chi phí cám theo 3 giai đoạn Starter, Grower và Finisher",
+        )
+
+
+def _render_ops_what_if(predictor: FeedPredictor) -> None:
+    """Sub-view 5 of Tab 4: Interactive What-If 1D sweep AND 2D Temperature x Humidity Heatmap."""
+    st.markdown("#### 🌡️ Phân tích độ nhạy What-If 1D & Ma trận Nhiệt – Ẩm 2D")
+    last_record, _ = _get_base_single_record(predictor)
+    serializable_record = tuple(sorted((k, str(v) if k == "date" else v) for k, v in last_record.items()))
+
+    sim_view = st.segmented_control(
+        "Chọn chế độ mô phỏng:",
+        options=["1d", "2d"],
+        default="1d",
+        required=True,
+        format_func=lambda v: "📈 Đường độ nhạy 1 chiều (1D)" if v == "1d" else "🔥 Ma trận Nhiệt độ × Độ ẩm (Heatmap 2D)",
+        key="what_if_dim_mode",
     )
-    sim_df = run_cached_what_if(serializable_record, vary_param=vary_param, values=sweep_vals)
-    sim_df["param_label"] = sim_df["param_value"].astype(str)
 
-    min_pred = float(sim_df["predicted_feed_kg"].min())
-    max_pred = float(sim_df["predicted_feed_kg"].max())
-    swing_kg = max_pred - min_pred
-    danger_count = int((sim_df["thi"] >= float(predictor.config.thi_thresholds["alert_max"])).sum())
-
-    s1, s2, s3, s4 = st.columns(4)
-    s1.metric("Mức ăn thấp nhất", f"{min_pred:,.1f} kg", border=True, height="stretch")
-    s2.metric("Mức ăn cao nhất", f"{max_pred:,.1f} kg", border=True, height="stretch")
-    s3.metric("Biên độ dao động", f"{swing_kg:,.1f} kg", delta=f"{(swing_kg / max(max_pred, 1)) * 100:.1f}%", delta_color="off", border=True, height="stretch")
-    s4.metric("Điểm kịch bản THI ≥ 78", f"{danger_count} / {len(sim_df)} mốc", border=True, height="stretch")
-
-    st.echarts_chart(
-        {
-            "tooltip": {"trigger": "axis"},
-            "legend": {"top": 0},
-            "dataset": {"source": sim_df[["param_label", "predicted_feed_kg", "thi"]]},
-            "xAxis": {"type": "category", "name": x_label},
-            "yAxis": [
-                {"type": "value", "name": "Cám dự báo (kg)"},
-                {"type": "value", "name": "Chỉ số THI"},
-            ],
-            "series": [
-                {
-                    "type": "line",
-                    "name": "Lượng cám dự báo (kg)",
-                    "yAxisIndex": 0,
-                    "smooth": True,
-                    "encode": {"x": "param_label", "y": "predicted_feed_kg"},
-                    "itemStyle": {"color": "#1b365d"},
-                },
-                {
-                    "type": "line",
-                    "name": "Chỉ số THI",
-                    "yAxisIndex": 1,
-                    "smooth": True,
-                    "encode": {"x": "param_label", "y": "thi"},
-                    "itemStyle": {"color": "#e76f51"},
-                },
-            ],
-        },
-        height=380,
-        key="echarts_what_if",
-        alt=f"Biểu đồ đường mô phỏng độ nhạy lượng thức ăn dự báo và chỉ số THI theo {x_label}",
-    )
-
-    display_sim = sim_df.rename(
-        columns={
-            "param_value": x_label,
-            "predicted_feed_kg": "Dự báo cám (kg)",
-            "feed_per_bird_g": "Định mức (g/con)",
-            "thi": "Chỉ số THI",
-            "thi_level": "Cảnh báo THI",
-            "delta_vs_base_kg": "Chênh vs hiện tại (kg)",
+    if sim_view == "1d":
+        param_labels = {
+            "temperature_c": "Nhiệt độ chuồng (°C): 16°C → 40°C",
+            "humidity_pct": "Độ ẩm chuồng (%): 40% → 95%",
+            "flock_size": "Quy mô đàn (con): 5.000 → 18.000 con",
         }
-    )[
-        [x_label, "Dự báo cám (kg)", "Định mức (g/con)", "Chỉ số THI", "Cảnh báo THI", "Chênh vs hiện tại (kg)"]
-    ]
-    st.dataframe(
-        display_sim,
-        width="stretch",
-        hide_index=True,
-        alt=f"Bảng kết quả mô phỏng kịch bản What-If theo biến {x_label}",
-    )
+        vary_param = st.segmented_control(
+            "Chọn yếu tố cần mô phỏng độ nhạy:",
+            options=list(param_labels.keys()),
+            default="temperature_c",
+            required=True,
+            format_func=lambda k: param_labels[k],
+            key="what_if_vary_param",
+        )
+
+        if vary_param == "temperature_c":
+            sweep_vals = tuple(float(x) for x in range(16, 42, 2))
+            x_label = "Nhiệt độ (°C)"
+        elif vary_param == "humidity_pct":
+            sweep_vals = tuple(float(x) for x in range(40, 100, 5))
+            x_label = "Độ ẩm (%)"
+        else:
+            sweep_vals = tuple(float(x) for x in range(5000, 19000, 1000))
+            x_label = "Quy mô đàn (con)"
+
+        sim_df = run_cached_what_if(serializable_record, vary_param=vary_param, values=sweep_vals)
+        sim_df["param_label"] = sim_df["param_value"].astype(str)
+
+        min_pred = float(sim_df["predicted_feed_kg"].min())
+        max_pred = float(sim_df["predicted_feed_kg"].max())
+        swing_kg = max_pred - min_pred
+        danger_count = int((sim_df["thi"] >= float(predictor.config.thi_thresholds["alert_max"])).sum())
+
+        s1, s2, s3, s4 = st.columns(4)
+        s1.metric("Mức ăn thấp nhất", f"{min_pred:,.1f} kg", border=True, height="stretch")
+        s2.metric("Mức ăn cao nhất", f"{max_pred:,.1f} kg", border=True, height="stretch")
+        s3.metric("Biên độ dao động", f"{swing_kg:,.1f} kg", delta=f"{(swing_kg / max(max_pred, 1)) * 100:.1f}%", delta_color="off", border=True, height="stretch")
+        s4.metric("Điểm kịch bản THI ≥ 78", f"{danger_count} / {len(sim_df)} mốc", border=True, height="stretch")
+
+        st.echarts_chart(
+            {
+                "tooltip": {"trigger": "axis"},
+                "legend": {"top": 0},
+                "dataset": {"source": sim_df[["param_label", "predicted_feed_kg", "thi"]]},
+                "xAxis": {"type": "category", "name": x_label},
+                "yAxis": [
+                    {"type": "value", "name": "Cám dự báo (kg)"},
+                    {"type": "value", "name": "Chỉ số THI"},
+                ],
+                "series": [
+                    {
+                        "type": "line",
+                        "name": "Lượng cám dự báo (kg)",
+                        "yAxisIndex": 0,
+                        "smooth": True,
+                        "encode": {"x": "param_label", "y": "predicted_feed_kg"},
+                        "itemStyle": {"color": "#1b365d"},
+                    },
+                    {
+                        "type": "line",
+                        "name": "Chỉ số THI",
+                        "yAxisIndex": 1,
+                        "smooth": True,
+                        "encode": {"x": "param_label", "y": "thi"},
+                        "itemStyle": {"color": "#e76f51"},
+                    },
+                ],
+            },
+            height=380,
+            key="echarts_what_if",
+            alt=f"Biểu đồ đường mô phỏng độ nhạy lượng thức ăn dự báo và chỉ số THI theo {x_label}",
+        )
+
+        display_sim = sim_df.rename(
+            columns={
+                "param_value": x_label,
+                "predicted_feed_kg": "Dự báo cám (kg)",
+                "feed_per_bird_g": "Định mức (g/con)",
+                "thi": "Chỉ số THI",
+                "thi_level": "Cảnh báo THI",
+                "delta_vs_base_kg": "Chênh vs hiện tại (kg)",
+            }
+        )[
+            [x_label, "Dự báo cám (kg)", "Định mức (g/con)", "Chỉ số THI", "Cảnh báo THI", "Chênh vs hiện tại (kg)"]
+        ]
+        st.dataframe(
+            display_sim,
+            width="stretch",
+            hide_index=True,
+            alt=f"Bảng kết quả mô phỏng kịch bản What-If theo biến {x_label}",
+        )
+    else:
+        temps = (18.0, 22.0, 26.0, 30.0, 34.0, 38.0)
+        hums = (45.0, 55.0, 65.0, 75.0, 85.0, 95.0)
+        grid_df = run_cached_2d_climate_grid(serializable_record, temperatures=temps, humidities=hums)
+        metric_choice = st.segmented_control(
+            "Chỉ số hiển thị trên bản đồ nhiệt:",
+            options=["predicted_feed_kg", "thi"],
+            default="predicted_feed_kg",
+            required=True,
+            format_func=lambda v: "Lượng thức ăn dự báo (kg)" if v == "predicted_feed_kg" else "Chỉ số stress nhiệt THI",
+            key="heatmap_metric_choice",
+        )
+        temp_labels = [f"{t:.0f}°C" for t in temps]
+        hum_labels = [f"{h:.0f}%" for h in hums]
+        temp_idx = {round(t, 1): i for i, t in enumerate(temps)}
+        hum_idx = {round(h, 1): j for j, h in enumerate(hums)}
+
+        heat_points = [
+            [temp_idx[r["temperature_c"]], hum_idx[r["humidity_pct"]], float(r[metric_choice])]
+            for _, r in grid_df.iterrows()
+        ]
+        v_min = float(grid_df[metric_choice].min())
+        v_max = float(grid_df[metric_choice].max())
+        st.echarts_chart(
+            {
+                "tooltip": {"position": "top"},
+                "grid": {"height": "70%", "top": "10%"},
+                "xAxis": {"type": "category", "data": temp_labels, "name": "Nhiệt độ chuồng"},
+                "yAxis": {"type": "category", "data": hum_labels, "name": "Độ ẩm (%)"},
+                "visualMap": {
+                    "min": round(v_min, 1),
+                    "max": round(v_max, 1),
+                    "calculable": True,
+                    "orient": "horizontal",
+                    "left": "center",
+                    "bottom": "2%",
+                },
+                "series": [
+                    {
+                        "name": "Cám dự báo (kg)" if metric_choice == "predicted_feed_kg" else "THI",
+                        "type": "heatmap",
+                        "data": heat_points,
+                        "label": {"show": True},
+                    }
+                ],
+            },
+            height=410,
+            key="echarts_climate_heatmap",
+            alt="Bản đồ nhiệt 2 chiều thể hiện tác động kết hợp của Nhiệt độ và Độ ẩm lên lượng thức ăn dự báo và chỉ số THI",
+        )
+        pivot_view = grid_df.pivot(index="humidity_pct", columns="temperature_c", values=metric_choice).reset_index()
+        pivot_view.columns = ["Độ ẩm (%)"] + [f"{float(c):.0f}°C" for c in pivot_view.columns[1:]]
+        st.dataframe(
+            pivot_view,
+            width="stretch",
+            hide_index=True,
+            alt="Bảng ma trận 2 chiều giá trị theo từng tổ hợp Độ ẩm (%) và Nhiệt độ (°C)",
+        )
 
 
 def render_tab_operations(predictor: FeedPredictor) -> None:
-    """Render Tab 3: Warehouse logistics, anomaly/FCR diagnostics, and What-If simulations."""
-    st.subheader("🏭 Quản lý Kho cám, Giám sát Sức khỏe đàn & Mô phỏng What-If")
+    """Render Tab 4: Warehouse logistics, 7-day/Silo runway, anomaly/FCR, economics & 2D What-If."""
+    st.subheader("🏭 Quản lý Kho cám, Dự báo 7 ngày, Kinh tế lứa nuôi & What-If")
     mode = st.segmented_control(
         "Chọn công cụ nghiệp vụ:",
-        options=["logistics", "anomaly", "what_if"],
+        options=["logistics", "forecast_7d", "anomaly", "economics", "what_if"],
         default="logistics",
         required=True,
         format_func=lambda v: {
-            "logistics": "📦 Kế hoạch kho & Chi phí",
-            "anomaly": "🩺 Giám sát bất thường & FCR",
-            "what_if": "🌡️ Mô phỏng What-If",
+            "logistics": "📦 Kho & Bao cám",
+            "forecast_7d": "📅 Dự báo 7 ngày & Silo",
+            "anomaly": "🩺 Giám sát & FCR",
+            "economics": "💰 Kinh tế & Lợi nhuận",
+            "what_if": "🌡️ What-If 1D & 2D",
         }[v],
         key="ops_mode_selector",
     )
@@ -1147,14 +1616,18 @@ def render_tab_operations(predictor: FeedPredictor) -> None:
 
     if mode == "logistics":
         _render_ops_logistics(predictor)
+    elif mode == "forecast_7d":
+        _render_ops_forecast_silo(predictor)
     elif mode == "anomaly":
         _render_ops_anomaly(predictor)
+    elif mode == "economics":
+        _render_ops_economics(predictor)
     else:
         _render_ops_what_if(predictor)
 
 
 def render_tab_analytics(predictor: FeedPredictor) -> None:
-    """Render Tab 4: Official Test evaluation (G4.1), SHAP/error analysis (G4.2), and 300-dpi gallery."""
+    """Render Tab 5: Official Test evaluation (G4.1), SHAP/error analysis (G4.2), and 300-dpi gallery."""
     config = predictor.config
     meta = predictor.metadata
     test_report = load_json_report(str(config.g4_1_evaluation_json_path))
@@ -1162,7 +1635,6 @@ def render_tab_analytics(predictor: FeedPredictor) -> None:
 
     st.subheader("📊 Hiệu năng mô hình, Giải thích SHAP & Phân tích dữ liệu")
 
-    # 1. Official Independent Test KPI Strip (G4.1)
     test_sum = test_report.get("test_summary", {})
     shift = test_report.get("generalization_shift", {})
     test_info = test_report.get("test_split_info", {})
@@ -1409,6 +1881,7 @@ def main() -> None:
 
     try:
         predictor = load_predictor()
+        history_store = load_history_store()
     except FileNotFoundError as exc:
         st.error(
             f"Không tìm thấy tệp mô hình đã huấn luyện: {exc}. "
@@ -1418,23 +1891,26 @@ def main() -> None:
 
     render_sidebar(predictor)
 
-    st.title("🐔 Hệ Thống Dự Báo Lượng Thức Ăn Tiêu Thụ Trong Trang Trại Gà")
+    st.title("🐔 Hệ Thống Dự Báo & Quản Lý Thức Ăn Trang Trại Gà")
     st.caption(
-        "Ứng dụng Machine Learning hỗ trợ dự báo hằng ngày, lập kế hoạch kho/chi phí cám, giám sát bất thường FCR, "
-        "mô phỏng What-If và cảnh báo sớm stress nhiệt (THI)."
+        "Ứng dụng Machine Learning hỗ trợ dự báo hằng ngày, điều phối đa chuồng BARN_A–E, dự báo 7 ngày & tồn kho Silo, "
+        "kinh tế/FCR lứa nuôi, mô phỏng What-If 2D và cảnh báo stress nhiệt (THI)."
     )
 
-    tab_single, tab_batch, tab_ops, tab_analytics = st.tabs(
+    tab_single, tab_multi, tab_batch, tab_ops, tab_analytics = st.tabs(
         [
             "🎯 Dự báo đơn lẻ",
+            "🏘️ Tổng quan Đa chuồng",
             "📂 Dự báo hàng loạt (CSV)",
-            "🏭 Kho cám, Sức khỏe & What-If",
+            "🏭 Kho cám, Kinh tế & What-If",
             "📊 Hiệu năng mô hình & EDA",
         ]
     )
 
     with tab_single:
-        render_tab_single(predictor)
+        render_tab_single(predictor, history_store)
+    with tab_multi:
+        render_tab_multi_barn(predictor)
     with tab_batch:
         render_tab_batch(predictor)
     with tab_ops:
