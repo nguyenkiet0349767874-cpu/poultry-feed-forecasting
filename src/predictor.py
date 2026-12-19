@@ -1,6 +1,7 @@
 """Inference service for chicken feed forecasting with strict train-serving consistency."""
 
 import json
+import math
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
@@ -423,3 +424,181 @@ class FeedPredictor:
                 "feed_rolling_mean_3d": feed_rolling_3d,
             }
         )
+
+    @staticmethod
+    def plan_feed_logistics(
+        total_feed_kg: float,
+        flock_size: int = 11000,
+        bag_weight_kg: float = 25.0,
+        price_per_kg_vnd: float = 13500.0,
+        safety_buffer_pct: float = 5.0,
+        batch_df: Optional[pd.DataFrame] = None,
+    ) -> Dict[str, Any]:
+        """Compute feed bag requirements, safety buffer stock, cost estimate, and weekly plan."""
+        if total_feed_kg < 0:
+            raise ValueError("Tổng lượng cám dự báo không được âm.")
+        if flock_size <= 0:
+            raise ValueError("Số lượng đàn (flock_size) phải lớn hơn 0.")
+        if bag_weight_kg <= 0:
+            raise ValueError("Khối lượng mỗi bao cám (bag_weight_kg) phải lớn hơn 0.")
+        if price_per_kg_vnd < 0:
+            raise ValueError("Đơn giá cám (price_per_kg_vnd) không được âm.")
+        if not (0.0 <= safety_buffer_pct <= 50.0):
+            raise ValueError("Tỷ lệ dự trữ an toàn phải nằm trong khoảng [0, 50]%.")
+
+        planned_feed_kg = float(total_feed_kg) * (1.0 + float(safety_buffer_pct) / 100.0)
+        buffer_feed_kg = planned_feed_kg - float(total_feed_kg)
+        bags_needed = int(math.ceil(planned_feed_kg / float(bag_weight_kg))) if planned_feed_kg > 0 else 0
+        estimated_cost_vnd = planned_feed_kg * float(price_per_kg_vnd)
+        cost_per_bird_vnd = estimated_cost_vnd / max(int(flock_size), 1)
+
+        weekly_schedule = pd.DataFrame()
+        if batch_df is not None and not batch_df.empty and {"age_days", "predicted_feed_kg"}.issubset(batch_df.columns):
+            work = batch_df.copy()
+            work["week_num"] = ((pd.to_numeric(work["age_days"], errors="coerce") - 1) // 7) + 1
+            work["week_label"] = work["week_num"].apply(lambda w: f"Tuần {int(w)}")
+            factor = 1.0 + float(safety_buffer_pct) / 100.0
+
+            agg_dict: Dict[str, Any] = {
+                "num_days": ("age_days", "count"),
+                "forecast_feed_kg": ("predicted_feed_kg", "sum"),
+            }
+            if "thi" in work.columns:
+                agg_dict["avg_thi"] = ("thi", "mean")
+                work["is_stress"] = work["thi"] >= 72.0
+                agg_dict["stress_days"] = ("is_stress", "sum")
+
+            grouped = work.groupby(["week_num", "week_label"], as_index=False).agg(**agg_dict).sort_values("week_num")
+            grouped["planned_feed_kg"] = np.round(grouped["forecast_feed_kg"] * factor, 1)
+            grouped["forecast_feed_kg"] = np.round(grouped["forecast_feed_kg"], 1)
+            grouped["bags_needed"] = grouped["planned_feed_kg"].apply(
+                lambda x: int(math.ceil(x / float(bag_weight_kg))) if x > 0 else 0
+            )
+            grouped["estimated_cost_million_vnd"] = np.round(
+                (grouped["planned_feed_kg"] * float(price_per_kg_vnd)) / 1_000_000.0,
+                2,
+            )
+            if "avg_thi" in grouped.columns:
+                grouped["avg_thi"] = np.round(grouped["avg_thi"], 1)
+            weekly_schedule = grouped
+
+        return {
+            "base_feed_kg": round(float(total_feed_kg), 2),
+            "buffer_feed_kg": round(buffer_feed_kg, 2),
+            "planned_feed_kg": round(planned_feed_kg, 2),
+            "bags_needed": bags_needed,
+            "bag_weight_kg": float(bag_weight_kg),
+            "estimated_cost_vnd": round(estimated_cost_vnd, 0),
+            "estimated_cost_million_vnd": round(estimated_cost_vnd / 1_000_000.0, 2),
+            "cost_per_bird_vnd": round(cost_per_bird_vnd, 0),
+            "weekly_schedule": weekly_schedule,
+        }
+
+    @staticmethod
+    def check_intake_anomaly(
+        predicted_feed_kg: float,
+        actual_feed_kg: float,
+        flock_size: int,
+        avg_weight_g: float,
+        prev_avg_weight_g: float,
+        thi: float,
+    ) -> Dict[str, Any]:
+        """Compare actual daily feed intake against AI forecast to flag health/equipment anomalies & FCR."""
+        if predicted_feed_kg <= 0:
+            raise ValueError("Lượng thức ăn dự báo AI phải lớn hơn 0.")
+        if actual_feed_kg < 0:
+            raise ValueError("Lượng thức ăn thực tế đã cho ăn không được âm.")
+        if flock_size <= 0:
+            raise ValueError("Số lượng đàn (flock_size) phải lớn hơn 0.")
+
+        deviation_kg = float(actual_feed_kg) - float(predicted_feed_kg)
+        deviation_pct = (deviation_kg / float(predicted_feed_kg)) * 100.0
+        actual_per_bird_g = (float(actual_feed_kg) * 1000.0) / float(flock_size)
+        predicted_per_bird_g = (float(predicted_feed_kg) * 1000.0) / float(flock_size)
+
+        daily_gain_g = max(float(avg_weight_g) - float(prev_avg_weight_g), 0.0)
+        daily_fcr: Optional[float] = (
+            round(actual_per_bird_g / daily_gain_g, 2) if daily_gain_g >= 1.0 else None
+        )
+
+        if deviation_pct <= -12.0 and thi >= 78.0:
+            status_level = "Giảm ăn mạnh do stress nhiệt"
+            status_color = "orange"
+            diagnosis = (
+                f"Đàn gà ăn giảm {abs(deviation_pct):.1f}% so với dự báo AI trong bối cảnh THI = {thi:.1f} (>= 78). "
+                "Kiểm tra ngay giàn làm mát (cooling pad), tốc độ quạt gió, bổ sung nước mát kèm điện giải & Vitamin C."
+            )
+        elif deviation_pct <= -12.0:
+            status_level = "Cảnh báo đỏ: Bỏ ăn bất thường"
+            status_color = "red"
+            diagnosis = (
+                f"Lượng ăn thực tế thấp hơn dự báo AI {abs(deviation_pct):.1f}% dù nhiệt–ẩm không quá nóng (THI = {thi:.1f}). "
+                "Cần kiểm tra gấp hệ thống núm uống/đường cám tắc nghẽn, cám bị ẩm mốc hoặc dấu hiệu bệnh hô hấp/tiêu hóa."
+            )
+        elif deviation_pct <= -5.0:
+            status_level = "Giảm ăn nhẹ — Cần theo dõi"
+            status_color = "yellow"
+            diagnosis = (
+                f"Lượng ăn thấp hơn dự báo AI {abs(deviation_pct):.1f}%. Theo dõi phân đàn, mật độ thông gió và lượng nước tiêu thụ."
+            )
+        elif deviation_pct < 8.0:
+            status_level = "Bình thường — Đàn ăn ổn định"
+            status_color = "green"
+            diagnosis = (
+                f"Lượng ăn thực tế bám sát dự báo AI (lệch {deviation_pct:+.1f}%). Sức khỏe đàn và thiết bị cấp cám hoạt động tốt."
+            )
+        else:
+            status_level = "Ăn vượt dự báo (+cao)"
+            status_color = "yellow"
+            diagnosis = (
+                f"Lượng ăn thực tế cao hơn dự báo {deviation_pct:+.1f}%. Kiểm tra thất thoát rơi vãi ở máng ăn, rò rỉ silo "
+                "hoặc chuồng đang bị lạnh làm gà tăng tiêu thụ năng lượng sưởi ấm."
+            )
+
+        return {
+            "predicted_feed_kg": round(float(predicted_feed_kg), 2),
+            "actual_feed_kg": round(float(actual_feed_kg), 2),
+            "deviation_kg": round(deviation_kg, 2),
+            "deviation_pct": round(deviation_pct, 2),
+            "actual_per_bird_g": round(actual_per_bird_g, 2),
+            "predicted_per_bird_g": round(predicted_per_bird_g, 2),
+            "daily_gain_g": round(daily_gain_g, 1),
+            "daily_fcr": daily_fcr,
+            "status_level": status_level,
+            "status_color": status_color,
+            "diagnosis": diagnosis,
+        }
+
+    def simulate_what_if(
+        self,
+        base_record: Dict[str, Any],
+        vary_param: str,
+        values: List[float],
+    ) -> pd.DataFrame:
+        """Sweep one environmental or flock parameter across scenarios while holding other inputs fixed."""
+        supported = {"temperature_c", "humidity_pct", "flock_size"}
+        if vary_param not in supported:
+            raise ValueError(f"Tham số mô phỏng phải thuộc {sorted(supported)}, nhận được '{vary_param}'.")
+        if not values:
+            raise ValueError("Danh sách giá trị mô phỏng không được rỗng.")
+
+        base_res = self.predict_single(base_record)
+        base_pred = float(base_res["predicted_feed_kg"])
+
+        rows: List[Dict[str, Any]] = []
+        for val in values:
+            scenario = dict(base_record)
+            scenario[vary_param] = int(round(val)) if vary_param == "flock_size" else float(val)
+            res = self.predict_single(scenario)
+            delta_kg = float(res["predicted_feed_kg"]) - base_pred
+            rows.append(
+                {
+                    "param_value": int(round(val)) if vary_param == "flock_size" else round(float(val), 1),
+                    "predicted_feed_kg": res["predicted_feed_kg"],
+                    "feed_per_bird_g": res["feed_per_bird_g"],
+                    "thi": res["thi"],
+                    "thi_level": res["thi_level"],
+                    "delta_vs_base_kg": round(delta_kg, 2),
+                }
+            )
+        return pd.DataFrame(rows)
