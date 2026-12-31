@@ -1,0 +1,6 @@
+model_name,train_rmse,train_mae,train_mape,train_r2,val_rmse,val_mae,val_mape,val_r2,num_raw_features
+Ridge Regression (After FE),52.2583,39.283,4.7981,0.9946,46.3838,36.5909,5.5519,0.9952,19
+Linear Regression (After FE),51.2016,39.1976,4.8967,0.9948,52.675,42.3515,6.5592,0.9938,19
+Naive Persistence (feed_lag_1),95.573,75.533,9.0146,0.9819,72.0025,59.2675,8.5402,0.9884,19
+Linear Regression (Before FE),153.6897,122.3692,18.0294,0.9532,157.1773,121.4097,23.2529,0.9448,9
+Ridge Regression (Before FE),153.7539,122.4823,17.963,0.9532,157.211,121.6245,23.0807,0.9447,9

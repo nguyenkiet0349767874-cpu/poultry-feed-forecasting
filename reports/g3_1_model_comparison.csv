@@ -1,0 +1,6 @@
+model_name,train_rmse,train_mae,train_mape,train_r2,val_rmse,val_mae,val_mape,val_r2,model_key,train_time_sec,num_raw_features
+Ridge Regression,52.2583,39.283,4.7981,0.9946,46.3838,36.5909,5.5519,0.9952,ridge,0.0446,19
+XGBoost,6.7807,5.1463,0.5709,0.9999,57.4768,42.045,3.6386,0.9926,xgboost,1.4253,19
+Random Forest,23.436,16.396,1.2872,0.9989,57.6031,41.7417,3.5667,0.9926,random_forest,0.197,19
+LightGBM,18.5614,12.0323,1.038,0.9993,61.2263,43.1779,3.7503,0.9916,lightgbm,0.0951,19
+Gradient Boosting,28.8531,21.8911,1.9371,0.9984,63.4514,46.0298,4.1242,0.991,gradient_boosting,0.1817,19

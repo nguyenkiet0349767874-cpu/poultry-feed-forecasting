@@ -65,3 +65,10 @@ submission/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Microsoft Office temporary lock files
+~$*
+*.tmp
+
+# Allow report CSV summaries inside reports/
+!reports/*.csv

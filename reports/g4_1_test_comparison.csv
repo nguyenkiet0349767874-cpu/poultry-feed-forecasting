@@ -1,0 +1,6 @@
+model_name,is_primary_model,val_rmse,test_rmse,rmse_shift_test_minus_val,val_mae,test_mae,val_mape,test_mape,val_r2,test_r2,test_max_error_kg,test_mean_bias_kg,test_min_predicted_kg,test_negative_preds
+Ridge Regression (Baseline - G2.3),False,46.3838,48.2984,1.9146,36.5909,37.9157,5.5519,6.3294,0.9952,0.9945,153.9962,-2.659,-27.8162,1
+Random Forest (Tuned - Best G3.2),True,53.0857,49.4401,-3.6456,38.4718,36.0156,3.4643,3.3048,0.9937,0.9942,172.0736,18.4801,141.7451,0
+XGBoost (Tuned - G3.2),False,64.7362,49.9247,-14.8115,47.4634,35.6949,4.1985,3.6212,0.9906,0.9941,170.1347,19.3698,154.4493,0
+Ridge Regression (Tuned - G3.2),False,50.2521,50.5996,0.3475,40.1567,39.4314,6.171,6.1674,0.9944,0.9939,156.34,-3.0999,-21.182,1
+LightGBM (Tuned - G3.2),False,70.4659,53.7224,-16.7435,50.4045,38.7465,4.2527,3.7106,0.9889,0.9932,155.5544,20.2802,149.068,0
