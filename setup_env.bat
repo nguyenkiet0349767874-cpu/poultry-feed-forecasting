@@ -1,6 +1,7 @@
 @echo off
 chcp 65001 >nul
 setlocal
+cd /d "%~dp0"
 
 echo ====================================================================
 echo   CAI DAT MOI TRUONG AO (.venv) - HE THONG DU BAO THUC AN TRAI GA
@@ -9,6 +10,14 @@ echo ====================================================================
 where python >nul 2>nul
 if errorlevel 1 (
     echo [LOI] Khong tim thay Python trong PATH. Vui long cai Python 3.10+ truoc.
+    pause
+    exit /b 1
+)
+
+python --version >nul 2>nul
+if errorlevel 1 (
+    echo [LOI] Lenh python khong chay duoc ^(co the dang tro vao Microsoft Store alias^).
+    echo Vui long cai Python 3.10+ chinh thuc va them vao PATH.
     pause
     exit /b 1
 )
@@ -44,7 +53,9 @@ if errorlevel 1 (
 echo.
 echo ====================================================================
 echo   CAI DAT THANH CONG!
-echo   - De chay ung dung Web Demo: nhap dup run_demo.bat
-echo   - De chay kiem thu: .venv\Scripts\python.exe -m pytest -v
+echo   - Mo Phan mem Desktop 1-Click: nhap dup run_desktop_app.bat
+echo   - Tao bieu tuong ngoai Desktop: nhap dup create_desktop_shortcut.bat
+echo   - Hoac mo tren trinh duyet:     nhap dup run_demo.bat
+echo   - Chay bo kiem thu tu dong:    .venv\Scripts\python.exe -m pytest -v
 echo ====================================================================
 pause

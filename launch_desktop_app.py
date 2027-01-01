@@ -29,6 +29,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent
 APP_SCRIPT = PROJECT_ROOT / "app" / "streamlit_app.py"
 ICON_ICO = PROJECT_ROOT / "assets" / "app_icon.ico"
 BEST_MODEL_PATH = PROJECT_ROOT / "models" / "best_feed_model.joblib"
+MODEL_METADATA_PATH = PROJECT_ROOT / "models" / "model_metadata.json"
 
 
 def find_free_port(preferred: int = 8510, span: int = 30) -> int:
@@ -188,13 +189,26 @@ def launch_desktop_app(check_only: bool = False) -> int:
     log_file = open(log_dir / "desktop_app_server.log", "w", encoding="utf-8")
 
     # Auto-train if model artifacts haven't been built yet
-    if not BEST_MODEL_PATH.is_file():
-        subprocess.run(
-            [str(py_exe), str(PROJECT_ROOT / "run_pipeline.py"), "--skip-tuning"],
-            cwd=str(PROJECT_ROOT),
-            creationflags=no_window_flag,
-            check=True,
-        )
+    if not BEST_MODEL_PATH.is_file() or not MODEL_METADATA_PATH.is_file():
+        try:
+            subprocess.run(
+                [str(py_exe), str(PROJECT_ROOT / "run_pipeline.py"), "--skip-tuning"],
+                cwd=str(PROJECT_ROOT),
+                stdout=log_file,
+                stderr=subprocess.STDOUT,
+                creationflags=no_window_flag,
+                check=True,
+            )
+        except Exception as exc:
+            log_file.write(f"\n[AUTO-TRAIN ERROR] {exc}\n")
+            log_file.flush()
+            log_file.close()
+            show_error_dialog(
+                "Không thể tự động huấn luyện mô hình",
+                f"Quá trình khởi tạo mô hình ban đầu gặp lỗi: {exc}\n"
+                f"Kiểm tra nhật ký tại: {log_dir / 'desktop_app_server.log'}",
+            )
+            return 1
 
     server_cmd = [
         str(py_exe),
