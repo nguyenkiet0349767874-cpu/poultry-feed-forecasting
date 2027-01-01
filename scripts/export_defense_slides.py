@@ -545,7 +545,7 @@ def build_presentation() -> tuple[Path, Path]:
         1.52,
         text=(
             "Sinh viên thực hiện:   Nguyễn Tuấn Kiệt   |   MSSV: 234795\n"
-            "Giảng viên hướng dẫn:   [ThS. Họ và tên thầy/cô]\n"
+            "Giảng viên hướng dẫn:   [Họ và tên Giảng viên hướng dẫn]\n"
             "Thời gian thực hiện:   20/11/2026 – 15/01/2027"
         ),
         font_size=16.0,
