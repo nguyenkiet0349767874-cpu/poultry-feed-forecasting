@@ -529,7 +529,7 @@ def build_presentation() -> tuple[Path, Path]:
         3.95,
         8.3,
         0.82,
-        text="Học máy Hồi quy Chuỗi thời gian đa biến • Tối ưu Optuna & GroupKFold\nGiải thích mô hình SHAP • Ứng dụng Web Demo Streamlit",
+        text="Học máy Hồi quy Chuỗi thời gian đa biến • Tối ưu Optuna & GroupKFold\nGiải thích mô hình SHAP • Phần mềm Desktop Windows & Streamlit 5 Tab",
         font_size=16.5,
         color=RGBColor(0xCB, 0xD5, 0xE1),
         line_spacing=1.30,
@@ -571,7 +571,7 @@ def build_presentation() -> tuple[Path, Path]:
         ("1.125 dòng", "25 lứa × 45 ngày • 2 giống", TEAL),
         (f"{vn_num(te['mape'])}%", "Test MAPE (thấp nhất 5 mô hình)", CORAL),
         (f"{vn_num(te['r2'], 4)}", "Test R² • 0 dự báo âm", TEAL),
-        ("33 / 33", "Kiểm thử tự động đạt 100%", CORAL),
+        ("46 / 46", "Kiểm thử tự động đạt 100%", CORAL),
     ]
     for idx, (val, sub, col) in enumerate(hero_stats):
         y_box = 1.40 + idx * 1.40
@@ -583,7 +583,7 @@ def build_presentation() -> tuple[Path, Path]:
         "Kính chào Quý Thầy Cô trong Hội đồng chấm Đồ án Cơ sở 2. Em tên là Nguyễn Tuấn Kiệt, MSSV 234795. "
         "Hôm nay em xin phép trình bày kết quả đồ án với đề tài: 'Xây dựng hệ thống dự báo lượng thức ăn tiêu thụ trong trang trại gà'. "
         "Đề tài triển khai trọn vẹn một quy trình Khoa học Dữ liệu khép kín chống rò rỉ dữ liệu, đạt sai số tương đối 3,30% và R² bằng 0,9942 "
-        "trên tập Test độc lập, đồng thời đóng gói thành ứng dụng Web Demo bằng Streamlit với 33/33 bài kiểm thử tự động đạt 100%. "
+        "trên tập Test độc lập, đồng thời đóng gói thành phần mềm Desktop Windows 1-Click & ứng dụng Web Streamlit 5 Tab với 46/46 bài kiểm thử tự động đạt 100%. "
         "Bài trình bày của em kéo dài khoảng 10 đến 12 phút."
     )
     set_notes(s1, note1)
@@ -622,7 +622,7 @@ def build_presentation() -> tuple[Path, Path]:
         ("01", "Pipeline KH Dữ liệu khép kín & Chống rò rỉ", "Làm sạch 2 tầng, nội suy theo lứa nuôi, chia tập thời gian nghiêm ngặt.", NAVY),
         ("02", "Huấn luyện & Tối ưu mô hình hồi quy", "So sánh 5 thuật toán, tối ưu Optuna + 5-Fold GroupKFold, khóa tập Test.", TEAL),
         ("03", "Giải thích minh bạch (SHAP) & Phân tích lỗi", "Kiểm chứng quy luật sinh học – stress nhiệt và bóc tách nguyên nhân sai số.", NAVY),
-        ("04", "Triển khai Web Demo & Kiểm thử 100%", "Ứng dụng Streamlit 3 Tab nhất quán Train–Serving, kiểm thử tự động pytest.", TEAL),
+        ("04", "Triển khai Desktop App & Kiểm thử 100%", "Ứng dụng Streamlit 5 Tab & Desktop 1-Click, kiểm thử pytest 46/46.", TEAL),
     ]
     for idx, (num, head, desc, col) in enumerate(objectives):
         y_obj = 1.78 + idx * 1.28
@@ -637,7 +637,7 @@ def build_presentation() -> tuple[Path, Path]:
         "Nếu trang trại dự báo thiếu cám sẽ làm chậm tăng trọng và tăng hệ số FCR; ngược lại nhập dư gây đọng vốn và nguy cơ ẩm mốc trong khí hậu nóng ẩm. "
         "Đặc biệt, gà cao sản như Ross 308 và Cobb 500 rất nhạy cảm với stress nhiệt THI — khi trời nóng gà giảm ăn từ 5 đến 20%, điều mà các bảng tra định mức tĩnh không nắm bắt được. "
         "Vì vậy, đồ án hướng tới 4 mục tiêu: xây dựng pipeline khoa học dữ liệu khép kín không rò rỉ; huấn luyện và tối ưu mô hình bằng Optuna kết hợp GroupKFold; "
-        "giải thích minh bạch bằng SHAP cùng phân tích lỗi; và đóng gói ứng dụng Web Demo bằng Streamlit đạt 100% kiểm thử tự động."
+        "giải thích minh bạch bằng SHAP cùng phân tích lỗi; và đóng gói thành Phần mềm Desktop Windows 1-Click cùng Web Streamlit 5 Tab đạt 46/46 kiểm thử tự động."
     )
     set_notes(s2, note2)
     register_slide(2, "Đặt vấn đề và Mục tiêu nghiên cứu", "0:50", "2 cột: Thách thức thực tiễn & 4 thẻ Mục tiêu", note2)
@@ -930,7 +930,7 @@ def build_presentation() -> tuple[Path, Path]:
         "tất cả dùng chung một cấu hình duy nhất trong ProjectConfig. "
         "Điểm nhấn kỹ thuật nằm ở luồng suy luận phía dưới: để giải quyết triệt để rủi ro sai lệch đặc trưng giữa lúc huấn luyện và lúc chạy thực tế (Train-Serving Skew), "
         "tệp best_feed_model.joblib lưu trọn bộ sklearn Pipeline bao gồm cả ColumnTransformer, đồng thời lớp FeedPredictor tái sử dụng trực tiếp hàm engineer_features() của FeedDataProcessor "
-        "để sinh chính xác 19 đặc trưng phục vụ cho ứng dụng Web Streamlit."
+        "để sinh chính xác 19 đặc trưng phục vụ cho ứng dụng Web Streamlit 5 Tab và phần mềm Desktop Windows."
     )
     set_notes(s6, note6)
     register_slide(6, "Kiến trúc hệ thống OOP & Nhất quán Train–Serving", "0:50", "Sơ đồ kiến trúc 03_system_architecture.png + 3 điểm nhấn", note6)
@@ -1412,38 +1412,38 @@ def build_presentation() -> tuple[Path, Path]:
     register_slide(12, "Phân tích lỗi dự báo & Phát hiện khoa học", "0:50", "3 thẻ nguyên nhân + Box phát hiện + 07_error_analysis_breakdown.png", note12)
 
     # ==================================================================
-    # SLIDE 13: ỨNG DỤNG WEB DEMO STREAMLIT & KIỂM THỬ TỰ ĐỘNG (G3.3 & G4.3)
+    # SLIDE 13: PHẦN MỀM DESKTOP, WEB STREAMLIT 5 TAB & KIỂM THỬ 100%
     # ==================================================================
     s13 = prs.slides.add_slide(blank_layout)
-    add_chrome(s13, 13, "Phần 6 • Triển khai & Kiểm thử", "Ứng dụng Web Demo Streamlit 3 Tab & Kiểm thử tự động 100%")
+    add_chrome(s13, 13, "Phần 6 • Triển khai & Kiểm thử", "Phần mềm Desktop & Web Streamlit 5 Tab — Kiểm thử 100%")
 
-    # Top row: 3 Streamlit Tab Cards
+    # Top row: 3 Summary Cards covering all 5 Tabs & Desktop App
     tab_cards = [
         (
-            "TAB 1 • DỰ BÁO ĐƠN LẺ",
+            "TAB 1 & 2 • DỰ BÁO & ĐA CHUỒNG",
             NAVY,
             [
-                ("3 kịch bản mẫu:", "7 ngày, 35 ngày, nóng 37°C."),
-                ("Cảnh báo 4 cấp THI:", "Màu sắc & khuyến nghị nhanh."),
-                ("Đường cong 45 ngày:", "Đối chiếu chuẩn & 19 đặc trưng."),
+                ("Tab 1 (Đơn lẻ):", "3 kịch bản mẫu, THI & SQLite."),
+                ("Tab 2 (Đa chuồng):", "Điều phối BARN_A–E trực tiếp."),
+                ("Nhất quán 100%:", "Đường cong 45 ngày & 19 đặc trưng."),
             ],
         ),
         (
-            "TAB 2 • DỰ BÁO CSV",
+            "TAB 3 & 4 • CSV & VẬN HÀNH",
             TEAL,
             [
-                ("Mẫu 45 ngày sẵn có:", "Tổng 55,47 tấn cám cả lứa."),
-                ("Dự báo đệ quy:", "Tự chạy khi CSV thiếu lag."),
-                ("Xuất kết quả CSV:", "Biểu đồ 2 tầng (Cám + THI)."),
+                ("Tab 3 (Batch CSV):", "Mẫu 45 ngày (55,47 tấn), tự chấm Test."),
+                ("Tab 4 (Kho & Kinh tế):", "Dự báo 7 ngày, Silo, FCR & Lợi nhuận."),
+                ("What-If 2D & Arena:", "Mô phỏng nhiệt–ẩm & 5 mô hình."),
             ],
         ),
         (
-            "TAB 3 • HIỆU NĂNG & XAI",
+            "TAB 5 • XAI & DESKTOP 1-CLICK",
             CORAL,
             [
-                ("Đồng bộ báo cáo:", "Đọc trực tiếp từ reports/."),
+                ("Đồng bộ báo cáo:", "Đọc trực tiếp từ reports/ & metadata."),
                 ("Minh bạch mô hình:", "KPI Test, SHAP & Top 10 lỗi."),
-                ("16 biểu đồ 300 dpi:", "Xem phóng lớn trực quan."),
+                ("Desktop App riêng:", "Mở cửa sổ Edge/Chrome, ẩn CMD."),
             ],
         ),
     ]
@@ -1451,8 +1451,8 @@ def build_presentation() -> tuple[Path, Path]:
         tx = 0.55 + idx * 4.16
         add_rect(s13, tx, 1.24, 3.92, 3.18, WHITE, line_color=t_col, line_pt=1.4, rounded=True)
         add_rect(s13, tx, 1.24, 3.92, 0.52, t_col)
-        add_textbox(s13, tx + 0.12, 1.26, 3.68, 0.48, text=t_head, font_size=14.5, bold=True, color=WHITE, valign=MSO_ANCHOR.MIDDLE)
-        add_bullets(s13, tx + 0.08, 1.84, 3.76, 2.48, t_bullets, font_size=16.0, accent_color=t_col, space_after=8.0, line_spacing=1.10)
+        add_textbox(s13, tx + 0.12, 1.26, 3.68, 0.48, text=t_head, font_size=14.0, bold=True, color=WHITE, valign=MSO_ANCHOR.MIDDLE)
+        add_bullets(s13, tx + 0.08, 1.84, 3.76, 2.48, t_bullets, font_size=15.5, accent_color=t_col, space_after=8.0, line_spacing=1.10)
 
     # Bottom row: Left = Automated Testing Results | Right = Live Demo Callout
     add_rect(s13, 0.55, 4.60, 6.25, 2.24, WHITE, line_color=TEAL, line_pt=1.5, rounded=True)
@@ -1461,14 +1461,14 @@ def build_presentation() -> tuple[Path, Path]:
     add_bullets(
         s13,
         0.72,
-        5.16,
+        5.14,
         5.90,
-        1.62,
+        1.64,
         [
-            ("33 / 33 pytest PASSED (7,87s):", "Gồm 10 kịch bản biên (ngày 1, nóng 38°C, rét 16°C, CSV lỗi)."),
-            ("Streamlit AppTest:", "Tương tác cả 3 Tab đạt 0 lỗi, 0 cảnh báo."),
+            ("46 / 46 pytest PASSED:", "Pipeline, FCR/Silo, SQLite & 10 kịch bản biên."),
+            ("Desktop & 5 Tab AppTest:", "Tương tác đủ 5 Tab & launch --check đạt 0 lỗi."),
         ],
-        font_size=16.0,
+        font_size=15.5,
         accent_color=TEAL,
         space_after=6.0,
         line_spacing=1.12,
@@ -1476,34 +1476,37 @@ def build_presentation() -> tuple[Path, Path]:
 
     add_rect(s13, 7.02, 4.60, 5.76, 2.24, NAVY, rounded=True)
     add_rect(s13, 7.02, 4.60, 0.14, 2.24, CORAL)
-    add_textbox(s13, 7.30, 4.72, 5.30, 0.40, text="DEMO TRỰC TIẾP / VIDEO MINH HỌA", font_size=16.0, bold=True, color=TEAL_SOFT)
+    add_textbox(s13, 7.30, 4.70, 5.30, 0.40, text="PHẦN MỀM DESKTOP & VIDEO DEMO", font_size=15.5, bold=True, color=TEAL_SOFT)
     add_textbox(
         s13,
         7.30,
-        5.16,
+        5.12,
         5.30,
-        1.56,
+        1.62,
         text=(
-            "• Khởi chạy nhanh 1 cú nhấp:  run_demo.bat\n"
-            "• Truy cập Web App:  http://localhost:8501\n"
-            "• Cài môi trường tự động:  setup_env.bat\n"
-            "• Kịch bản Video:  docs/G4.3_video_demo_script.md"
+            "• Mở Phần mềm Desktop:  run_desktop_app.bat\n"
+            "• Mở Web & Cài môi trường:  run_demo.bat  |  setup_env.bat\n"
+            "• Video Demo (4p25s):  docs/Demo_HeThong_DuBaoThucAnGa.mp4\n"
+            "• Kịch bản 5 Tab:  docs/G4.3_video_demo_script.md"
         ),
-        font_size=15.5,
+        font_size=14.2,
         color=WHITE,
-        line_spacing=1.24,
+        line_spacing=1.26,
     )
 
     note13 = (
-        "Để đưa mô hình đến tay người vận hành trang trại, em đã đóng gói hệ thống thành ứng dụng Web Demo bằng Streamlit gồm 3 Tab chức năng. "
-        "Tab 1 hỗ trợ dự báo đơn lẻ theo ngày với 3 nút kịch bản mẫu, hiển thị cảnh báo stress nhiệt 4 cấp kèm khuyến nghị kỹ thuật. "
-        "Tab 2 cho phép tải lên tệp CSV cả lứa 45 ngày, tự động dự báo đệ quy nếu thiếu cột lag và xuất tệp kết quả CSV. "
-        "Tab 3 đồng bộ trực tiếp toàn bộ KPI tập Test, bảng SHAP, Top 10 lỗi và 16 biểu đồ 300 dpi từ thư mục reports mà không hard-code số liệu. "
-        "Toàn bộ hệ thống vượt qua 33/33 bài kiểm thử tự động pytest (gồm 10 kịch bản biên) và Streamlit AppTest với 0 lỗi. "
-        "[Gợi ý cho người trình bày: Tại đây có thể chuyển sang mở trực tiếp ứng dụng qua run_demo.bat hoặc phát đoạn video minh họa 2 phút.]"
+        "Để đưa mô hình đến tay người vận hành trang trại, em đã phát triển ứng dụng Web Demo bằng Streamlit gồm 5 Tab nghiệp vụ "
+        "và đóng gói thành Phần mềm Desktop Windows 1-Click qua run_desktop_app.bat (tự động mở cửa sổ riêng trên Edge/Chrome, ẩn cửa sổ dòng lệnh và có shortcut ngoài Desktop). "
+        "Tab 1 hỗ trợ dự báo đơn lẻ theo ngày với 3 kịch bản mẫu, cảnh báo stress nhiệt 4 cấp và lưu nhật ký SQLite. "
+        "Tab 2 điều phối đồng thời cả 5 chuồng BARN_A đến BARN_E. "
+        "Tab 3 cho phép tải lên tệp CSV cả lứa 45 ngày (55,47 tấn cám), dự báo đệ quy khi thiếu lag và tự động chấm điểm khi có nhãn thực tế. "
+        "Tab 4 tích hợp 6 công cụ quản lý kho bao cám, dự báo 7 ngày và tồn kho Silo, giám sát FCR, phân tích kinh tế lợi nhuận, mô phỏng What-If 2D và Đấu trường AI. "
+        "Tab 5 đồng bộ trực tiếp KPI tập Test độc lập, bảng SHAP, Top 10 lỗi và 16 biểu đồ 300 dpi từ reports/. "
+        "Toàn bộ hệ thống vượt qua 46/46 bài kiểm thử tự động pytest (gồm 10 kịch bản biên), kiểm thử tương tác Streamlit AppTest đủ 5 Tab và trình khởi chạy Desktop App với 0 lỗi. "
+        "[Gợi ý cho người trình bày: Tại đây có thể nhấp đúp run_desktop_app.bat để demo trực tiếp hoặc phát Video Demo Full HD trong docs/Demo_HeThong_DuBaoThucAnGa.mp4.]"
     )
     set_notes(s13, note13)
-    register_slide(13, "Ứng dụng Web Demo Streamlit & Kiểm thử tự động 100%", "1:00", "3 thẻ Tab Streamlit + Thẻ 33/33 pytest + Hộp gọi Demo", note13)
+    register_slide(13, "Phần mềm Desktop & Web Streamlit 5 Tab — Kiểm thử 100%", "1:00", "3 thẻ tổng hợp 5 Tab + Thẻ 46/46 pytest + Hộp Desktop & Video", note13)
 
     # ==================================================================
     # SLIDE 14: KẾT LUẬN, HẠN CHẾ & HƯỚNG PHÁT TRIỂN
@@ -1519,7 +1522,7 @@ def build_presentation() -> tuple[Path, Path]:
                 ("Đạt 4/4 mục tiêu:", "Pipeline OOP khép kín, chống Data Leakage."),
                 ("Độ chính xác cao:", "Test MAPE 3,30%, R² 0,9942, 0 âm."),
                 ("Minh bạch SHAP:", "Top 4 = 91,92%, đúng stress nhiệt."),
-                ("Sản phẩm hoàn chỉnh:", "Web Streamlit + 33/33 pytest."),
+                ("Sản phẩm hoàn chỉnh:", "Desktop & Web 5 Tab + 46/46 pytest."),
             ],
         ),
         (
@@ -1552,7 +1555,7 @@ def build_presentation() -> tuple[Path, Path]:
 
     note14 = (
         "Tóm lại, đồ án đã hoàn thành trọn vẹn 4 mục tiêu đề ra: xây dựng pipeline học máy hướng đối tượng chống rò rỉ dữ liệu, "
-        "đạt Test MAPE 3,30% và R² 0,9942 với 0 dự báo âm, chứng minh tính minh bạch sinh học bằng SHAP, và đóng gói thành công ứng dụng Streamlit cùng 33 bài kiểm thử đạt 100%. "
+        "đạt Test MAPE 3,30% và R² 0,9942 với 0 dự báo âm, chứng minh tính minh bạch sinh học bằng SHAP, và đóng gói thành công Phần mềm Desktop Windows 1-Click cùng Web Streamlit 5 Tab với 46 bài kiểm thử đạt 100%. "
         "Em cũng nhìn nhận thẳng thắn các hạn chế như dữ liệu mô phỏng chưa có sự cố dịch bệnh thực địa, hiện tượng chặn sàn ngoại suy ở đàn nhỏ và khởi động lạnh ngày 1. "
         "Trong tương lai, 4 nâng cấp trọng tâm là: chuẩn hóa biến mục tiêu sang g/con/ngày, kết nối cảm biến IoT thực địa qua MQTT và cảnh báo Zalo/Telegram, "
         "mở rộng dự báo đa bước 3–7 ngày bằng LSTM/TFT, và đóng gói triển khai chuẩn MLOps với Docker và FastAPI."
@@ -1608,7 +1611,7 @@ def build_presentation() -> tuple[Path, Path]:
         text=(
             "Sinh viên thực hiện: Nguyễn Tuấn Kiệt   •   MSSV: 234795\n"
             "Đề tài: Xây dựng hệ thống dự báo lượng thức ăn tiêu thụ trong trang trại gà\n"
-            "Web Demo trực tiếp: run_demo.bat (http://localhost:8501)  |  Tái lập: python run_pipeline.py"
+            "Desktop App: run_desktop_app.bat  |  Web: run_demo.bat  |  Tái lập: python run_pipeline.py"
         ),
         font_size=15.0,
         color=WHITE,

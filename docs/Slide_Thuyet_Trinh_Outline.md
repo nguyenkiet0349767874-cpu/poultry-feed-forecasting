@@ -24,7 +24,7 @@
 | **10** | Hiệu năng theo 5 lứa Test & 4 giai đoạn sinh trưởng | 0:45 | Bảng 4 giai đoạn + 06_test_batch_trajectories.png |
 | **11** | Giải thích mô hình bằng giá trị SHAP (G4.2) | 0:50 | Callout 91,92% + 4 ý XAI + 07_shap_summary_importance.png |
 | **12** | Phân tích lỗi dự báo & Phát hiện khoa học | 0:50 | 3 thẻ nguyên nhân + Box phát hiện + 07_error_analysis_breakdown.png |
-| **13** | Ứng dụng Web Demo Streamlit & Kiểm thử tự động 100% | 1:00 | 3 thẻ Tab Streamlit + Thẻ 33/33 pytest + Hộp gọi Demo |
+| **13** | Phần mềm Desktop & Web Streamlit 5 Tab — Kiểm thử 100% | 1:00 | 3 thẻ tổng hợp 5 Tab + Thẻ 46/46 pytest + Hộp Desktop & Video |
 | **14** | Kết luận, Hạn chế và Hướng phát triển | 0:55 | 3 cột cân đối: Kết quả • Hạn chế • Hướng phát triển |
 | **15** | Cảm ơn Hội đồng & Sẵn sàng trả lời câu hỏi (Q&A) | 0:30 | Trang kết thúc Navy + 5 câu Q&A dự phòng trong Notes |
 
@@ -36,7 +36,7 @@
 - **Bố cục / Hình ảnh:** Trang bìa Navy + 4 chỉ số nổi bật
 - **Lời thoại thuyết trình (đã nhúng sẵn vào Presenter Notes trong `.pptx`):**
 
-Kính chào Quý Thầy Cô trong Hội đồng chấm Đồ án Cơ sở 2. Em tên là Nguyễn Tuấn Kiệt, MSSV 234795. Hôm nay em xin phép trình bày kết quả đồ án với đề tài: 'Xây dựng hệ thống dự báo lượng thức ăn tiêu thụ trong trang trại gà'. Đề tài triển khai trọn vẹn một quy trình Khoa học Dữ liệu khép kín chống rò rỉ dữ liệu, đạt sai số tương đối 3,30% và R² bằng 0,9942 trên tập Test độc lập, đồng thời đóng gói thành ứng dụng Web Demo bằng Streamlit với 33/33 bài kiểm thử tự động đạt 100%. Bài trình bày của em kéo dài khoảng 10 đến 12 phút.
+Kính chào Quý Thầy Cô trong Hội đồng chấm Đồ án Cơ sở 2. Em tên là Nguyễn Tuấn Kiệt, MSSV 234795. Hôm nay em xin phép trình bày kết quả đồ án với đề tài: 'Xây dựng hệ thống dự báo lượng thức ăn tiêu thụ trong trang trại gà'. Đề tài triển khai trọn vẹn một quy trình Khoa học Dữ liệu khép kín chống rò rỉ dữ liệu, đạt sai số tương đối 3,30% và R² bằng 0,9942 trên tập Test độc lập, đồng thời đóng gói thành phần mềm Desktop Windows 1-Click & ứng dụng Web Streamlit 5 Tab với 46/46 bài kiểm thử tự động đạt 100%. Bài trình bày của em kéo dài khoảng 10 đến 12 phút.
 
 ---
 
@@ -44,7 +44,7 @@ Kính chào Quý Thầy Cô trong Hội đồng chấm Đồ án Cơ sở 2. Em 
 - **Bố cục / Hình ảnh:** 2 cột: Thách thức thực tiễn & 4 thẻ Mục tiêu
 - **Lời thoại thuyết trình (đã nhúng sẵn vào Presenter Notes trong `.pptx`):**
 
-Trong chăn nuôi gà thịt công nghiệp, thức ăn chiếm tới 60 đến 70% tổng chi phí sản xuất. Nếu trang trại dự báo thiếu cám sẽ làm chậm tăng trọng và tăng hệ số FCR; ngược lại nhập dư gây đọng vốn và nguy cơ ẩm mốc trong khí hậu nóng ẩm. Đặc biệt, gà cao sản như Ross 308 và Cobb 500 rất nhạy cảm với stress nhiệt THI — khi trời nóng gà giảm ăn từ 5 đến 20%, điều mà các bảng tra định mức tĩnh không nắm bắt được. Vì vậy, đồ án hướng tới 4 mục tiêu: xây dựng pipeline khoa học dữ liệu khép kín không rò rỉ; huấn luyện và tối ưu mô hình bằng Optuna kết hợp GroupKFold; giải thích minh bạch bằng SHAP cùng phân tích lỗi; và đóng gói ứng dụng Web Demo bằng Streamlit đạt 100% kiểm thử tự động.
+Trong chăn nuôi gà thịt công nghiệp, thức ăn chiếm tới 60 đến 70% tổng chi phí sản xuất. Nếu trang trại dự báo thiếu cám sẽ làm chậm tăng trọng và tăng hệ số FCR; ngược lại nhập dư gây đọng vốn và nguy cơ ẩm mốc trong khí hậu nóng ẩm. Đặc biệt, gà cao sản như Ross 308 và Cobb 500 rất nhạy cảm với stress nhiệt THI — khi trời nóng gà giảm ăn từ 5 đến 20%, điều mà các bảng tra định mức tĩnh không nắm bắt được. Vì vậy, đồ án hướng tới 4 mục tiêu: xây dựng pipeline khoa học dữ liệu khép kín không rò rỉ; huấn luyện và tối ưu mô hình bằng Optuna kết hợp GroupKFold; giải thích minh bạch bằng SHAP cùng phân tích lỗi; và đóng gói thành Phần mềm Desktop Windows 1-Click cùng Web Streamlit 5 Tab đạt 46/46 kiểm thử tự động.
 
 ---
 
@@ -76,7 +76,7 @@ Bước trích xuất đặc trưng là đòn bẩy quan trọng nhất của đ
 - **Bố cục / Hình ảnh:** Sơ đồ kiến trúc 03_system_architecture.png + 3 điểm nhấn
 - **Lời thoại thuyết trình (đã nhúng sẵn vào Presenter Notes trong `.pptx`):**
 
-Slide này trình bày tổng thể kiến trúc phần mềm hướng đối tượng của hệ thống. Phía trên là luồng huấn luyện và đánh giá ngoại tuyến đi qua 4 lớp chuyên biệt: PoultryDataGenerator, FeedDataProcessor, ModelTrainer và RegressionEvaluator, tất cả dùng chung một cấu hình duy nhất trong ProjectConfig. Điểm nhấn kỹ thuật nằm ở luồng suy luận phía dưới: để giải quyết triệt để rủi ro sai lệch đặc trưng giữa lúc huấn luyện và lúc chạy thực tế (Train-Serving Skew), tệp best_feed_model.joblib lưu trọn bộ sklearn Pipeline bao gồm cả ColumnTransformer, đồng thời lớp FeedPredictor tái sử dụng trực tiếp hàm engineer_features() của FeedDataProcessor để sinh chính xác 19 đặc trưng phục vụ cho ứng dụng Web Streamlit.
+Slide này trình bày tổng thể kiến trúc phần mềm hướng đối tượng của hệ thống. Phía trên là luồng huấn luyện và đánh giá ngoại tuyến đi qua 4 lớp chuyên biệt: PoultryDataGenerator, FeedDataProcessor, ModelTrainer và RegressionEvaluator, tất cả dùng chung một cấu hình duy nhất trong ProjectConfig. Điểm nhấn kỹ thuật nằm ở luồng suy luận phía dưới: để giải quyết triệt để rủi ro sai lệch đặc trưng giữa lúc huấn luyện và lúc chạy thực tế (Train-Serving Skew), tệp best_feed_model.joblib lưu trọn bộ sklearn Pipeline bao gồm cả ColumnTransformer, đồng thời lớp FeedPredictor tái sử dụng trực tiếp hàm engineer_features() của FeedDataProcessor để sinh chính xác 19 đặc trưng phục vụ cho ứng dụng Web Streamlit 5 Tab và phần mềm Desktop Windows.
 
 ---
 
@@ -128,11 +128,11 @@ Phân tích sâu Top 10 sai số lớn nhất và phân rã toàn bộ 225 mẫu
 
 ---
 
-### Slide 13: Ứng dụng Web Demo Streamlit & Kiểm thử tự động 100% *(Dự kiến: 1:00)*
-- **Bố cục / Hình ảnh:** 3 thẻ Tab Streamlit + Thẻ 33/33 pytest + Hộp gọi Demo
+### Slide 13: Phần mềm Desktop & Web Streamlit 5 Tab — Kiểm thử 100% *(Dự kiến: 1:00)*
+- **Bố cục / Hình ảnh:** 3 thẻ tổng hợp 5 Tab + Thẻ 46/46 pytest + Hộp Desktop & Video
 - **Lời thoại thuyết trình (đã nhúng sẵn vào Presenter Notes trong `.pptx`):**
 
-Để đưa mô hình đến tay người vận hành trang trại, em đã đóng gói hệ thống thành ứng dụng Web Demo bằng Streamlit gồm 3 Tab chức năng. Tab 1 hỗ trợ dự báo đơn lẻ theo ngày với 3 nút kịch bản mẫu, hiển thị cảnh báo stress nhiệt 4 cấp kèm khuyến nghị kỹ thuật. Tab 2 cho phép tải lên tệp CSV cả lứa 45 ngày, tự động dự báo đệ quy nếu thiếu cột lag và xuất tệp kết quả CSV. Tab 3 đồng bộ trực tiếp toàn bộ KPI tập Test, bảng SHAP, Top 10 lỗi và 16 biểu đồ 300 dpi từ thư mục reports mà không hard-code số liệu. Toàn bộ hệ thống vượt qua 33/33 bài kiểm thử tự động pytest (gồm 10 kịch bản biên) và Streamlit AppTest với 0 lỗi. [Gợi ý cho người trình bày: Tại đây có thể chuyển sang mở trực tiếp ứng dụng qua run_demo.bat hoặc phát đoạn video minh họa 2 phút.]
+Để đưa mô hình đến tay người vận hành trang trại, em đã phát triển ứng dụng Web Demo bằng Streamlit gồm 5 Tab nghiệp vụ và đóng gói thành Phần mềm Desktop Windows 1-Click qua run_desktop_app.bat (tự động mở cửa sổ riêng trên Edge/Chrome, ẩn cửa sổ dòng lệnh và có shortcut ngoài Desktop). Tab 1 hỗ trợ dự báo đơn lẻ theo ngày với 3 kịch bản mẫu, cảnh báo stress nhiệt 4 cấp và lưu nhật ký SQLite. Tab 2 điều phối đồng thời cả 5 chuồng BARN_A đến BARN_E. Tab 3 cho phép tải lên tệp CSV cả lứa 45 ngày (55,47 tấn cám), dự báo đệ quy khi thiếu lag và tự động chấm điểm khi có nhãn thực tế. Tab 4 tích hợp 6 công cụ quản lý kho bao cám, dự báo 7 ngày và tồn kho Silo, giám sát FCR, phân tích kinh tế lợi nhuận, mô phỏng What-If 2D và Đấu trường AI. Tab 5 đồng bộ trực tiếp KPI tập Test độc lập, bảng SHAP, Top 10 lỗi và 16 biểu đồ 300 dpi từ reports/. Toàn bộ hệ thống vượt qua 46/46 bài kiểm thử tự động pytest (gồm 10 kịch bản biên), kiểm thử tương tác Streamlit AppTest đủ 5 Tab và trình khởi chạy Desktop App với 0 lỗi. [Gợi ý cho người trình bày: Tại đây có thể nhấp đúp run_desktop_app.bat để demo trực tiếp hoặc phát Video Demo Full HD trong docs/Demo_HeThong_DuBaoThucAnGa.mp4.]
 
 ---
 
@@ -140,7 +140,7 @@ Phân tích sâu Top 10 sai số lớn nhất và phân rã toàn bộ 225 mẫu
 - **Bố cục / Hình ảnh:** 3 cột cân đối: Kết quả • Hạn chế • Hướng phát triển
 - **Lời thoại thuyết trình (đã nhúng sẵn vào Presenter Notes trong `.pptx`):**
 
-Tóm lại, đồ án đã hoàn thành trọn vẹn 4 mục tiêu đề ra: xây dựng pipeline học máy hướng đối tượng chống rò rỉ dữ liệu, đạt Test MAPE 3,30% và R² 0,9942 với 0 dự báo âm, chứng minh tính minh bạch sinh học bằng SHAP, và đóng gói thành công ứng dụng Streamlit cùng 33 bài kiểm thử đạt 100%. Em cũng nhìn nhận thẳng thắn các hạn chế như dữ liệu mô phỏng chưa có sự cố dịch bệnh thực địa, hiện tượng chặn sàn ngoại suy ở đàn nhỏ và khởi động lạnh ngày 1. Trong tương lai, 4 nâng cấp trọng tâm là: chuẩn hóa biến mục tiêu sang g/con/ngày, kết nối cảm biến IoT thực địa qua MQTT và cảnh báo Zalo/Telegram, mở rộng dự báo đa bước 3–7 ngày bằng LSTM/TFT, và đóng gói triển khai chuẩn MLOps với Docker và FastAPI.
+Tóm lại, đồ án đã hoàn thành trọn vẹn 4 mục tiêu đề ra: xây dựng pipeline học máy hướng đối tượng chống rò rỉ dữ liệu, đạt Test MAPE 3,30% và R² 0,9942 với 0 dự báo âm, chứng minh tính minh bạch sinh học bằng SHAP, và đóng gói thành công Phần mềm Desktop Windows 1-Click cùng Web Streamlit 5 Tab với 46 bài kiểm thử đạt 100%. Em cũng nhìn nhận thẳng thắn các hạn chế như dữ liệu mô phỏng chưa có sự cố dịch bệnh thực địa, hiện tượng chặn sàn ngoại suy ở đàn nhỏ và khởi động lạnh ngày 1. Trong tương lai, 4 nâng cấp trọng tâm là: chuẩn hóa biến mục tiêu sang g/con/ngày, kết nối cảm biến IoT thực địa qua MQTT và cảnh báo Zalo/Telegram, mở rộng dự báo đa bước 3–7 ngày bằng LSTM/TFT, và đóng gói triển khai chuẩn MLOps với Docker và FastAPI.
 
 ---
 
